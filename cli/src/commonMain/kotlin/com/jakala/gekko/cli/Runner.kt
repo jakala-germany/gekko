@@ -455,7 +455,10 @@ class TestRunner(
     private suspend fun freshStart(settings: DeviceSettings, keepState: Boolean, beforeLaunch: () -> Unit) {
         restoreSettings = device.freshStart(project.config, settings, keepState, beforeLaunch)
         if (!drivers.waitForAgent(agentStartTimeoutMs) && !startAppAgain()) {
-            throw InfrastructureException("In-process agent did not respond; is the gekko agent part of this build?")
+            throw InfrastructureException(
+                "In-process agent did not respond; is the gekko agent part of this build?" +
+                    device.agentHint?.let { " $it" }.orEmpty()
+            )
         }
         drivers.waitForForeground(agentStartTimeoutMs)
     }
@@ -1138,6 +1141,8 @@ class TestRunner(
         if (env("GEKKO_MOCK_LOCATION") != "1") {
             try {
                 device.setLocation(latitude, longitude)
+                // A physical device keeps a simulated position until it is told otherwise
+                restoreLater { device.clearLocation() }
                 return
             } catch (error: IllegalStateException) {
                 if (platform != Platform.Android) {
@@ -1173,7 +1178,9 @@ class TestRunner(
             device.launch(project.config, spec.arguments)
         }
         if (!drivers.waitForAgent(agentStartTimeoutMs)) {
-            throw StepFailure("In-process agent did not respond after launching the app")
+            throw StepFailure(
+                "In-process agent did not respond after launching the app" + device.agentHint?.let { ". $it" }.orEmpty()
+            )
         }
         drivers.waitForForeground(agentStartTimeoutMs)
     }

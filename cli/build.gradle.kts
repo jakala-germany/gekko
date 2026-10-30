@@ -45,6 +45,7 @@ kotlin {
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.cio)
+            implementation(libs.ktor.network)
             implementation(libs.clikt)
             implementation(libs.kaml)
             implementation(libs.okio)

@@ -6,10 +6,11 @@ steps:
     do: { tap: { id: sample.permission } }
   - say: The prompt is read although the app below it stays active
     platform: ios
-    do: { assertVisible: { text: "Allow While Using App" } }
+    # The button of an English or a German phone
+    do: { assertVisible: { textMatches: "Allow While Using App|Beim Verwenden der App erlauben" } }
   - say: Answer it with a plain tap, which reaches the prompt and not the app below
     platform: ios
-    do: { tap: { text: "Allow While Using App" } }
+    do: { tap: { textMatches: "Allow While Using App|Beim Verwenden der App erlauben" } }
   - say: The app learned the answer
     platform: ios
     do: { assertVisible: { id: sample.permission.result, text: "Location: allowed" } }

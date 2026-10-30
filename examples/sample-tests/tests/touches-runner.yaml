@@ -10,12 +10,13 @@ steps:
   - say: The first row has scrolled away
     platform: [android, ios]
     do: { assertNotVisible: { id: sample.row.1 } }
-  - say: A row further down is on screen, the list did not fling to its end
+  # How far it moved depends on the height of the screen; the exact distance is checked from the log (check-touches.sh)
+  - say: The list did not fling to its end
     platform: [android, ios]
-    do: { assertVisible: { id: sample.row.35 } }
+    do: { assertNotVisible: { id: sample.row.60 } }
   - say: A swipe with a long duration moves the list on without flinging it
     platform: [android, ios]
     do: { swipe: { start: "11%,70%", end: "11%,65%", durationMs: 1500, system: true } }
-  - say: The row is still on screen
+  - say: The list still did not fling to its end
     platform: [android, ios]
-    do: { assertVisible: { id: sample.row.35 } }
+    do: { assertNotVisible: { id: sample.row.60 } }

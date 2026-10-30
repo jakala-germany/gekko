@@ -35,6 +35,11 @@ class ClientAuth(val key: ByteArray, val endpoint: String) {
         fun androidKey(userToken: String, socketName: String): String {
             return GekkoAuth.hmacHex(userToken.encodeToByteArray(), "android\n$socketName".encodeToByteArray())
         }
+
+        /** The key of a server on a physical iPhone, for the same reason as [ofAndroid]: one per device and port. */
+        fun iosDeviceKey(userToken: String, udid: String, port: Int): String {
+            return GekkoAuth.hmacHex(userToken.encodeToByteArray(), "ios-device\n$udid\n$port".encodeToByteArray())
+        }
     }
 }
 

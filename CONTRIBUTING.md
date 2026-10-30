@@ -27,6 +27,7 @@ Thank you for your interest in gekko. Issues, pull requests and ideas are welcom
 ./scripts/build-sample-ios.sh                  # sample-ios/build/Sample.app (macOS)
 ./scripts/build-ios-runner.sh                  # dist/gekko-ios-runner and dist/gekko-ios-agent, and the tvOS ones (macOS)
 ./scripts/e2e-android.sh                       # the sample tests on a running emulator; e2e-ios.sh: a booted simulator
+./scripts/e2e-ios-device.sh -s <UDID> --team <TEAMID>   # the sample tests on an iPhone on a USB cable (macOS)
 ./scripts/e2e-android-tv.sh                    # the TV tests on a running Android TV emulator; e2e-tvos.sh: an Apple TV simulator
 ./scripts/e2e-web.sh                           # the sample tests in Chromium, Firefox and WebKit (after the CLI link)
 ./scripts/check-hygiene.sh                     # no secrets or internal names in tracked files
@@ -57,7 +58,7 @@ style is [ktfmt](https://github.com/facebook/ktfmt) (kotlinlang style, 120 colum
 | `cli/` | The `gekko` CLI |
 | `sample-android/`, `sample-ios/`, `sample-web/`, `examples/` | Sample apps and tests; CI runs them end to end |
 | `skills/` | Claude skills `gekko-setup` and `gekko-author`, with the test-repo and workflow templates |
-| `scripts/` | `install.sh` (the installer), `build-ios-runner.sh`, `build-sample-ios.sh`, `e2e-android.sh`, `e2e-ios.sh`, `e2e-web.sh`, `check-hygiene.sh` |
+| `scripts/` | `install.sh` (the installer), `build-ios-runner.sh`, `build-sample-ios.sh`, `build-sample-ios-device.sh`, `e2e-android.sh`, `e2e-ios.sh`, `e2e-ios-device.sh`, `e2e-web.sh`, `check-hygiene.sh` |
 
 The Maven artifacts are `gekko-agent-android`, `gekko-protocol`, `gekko-transport-jvm` and `gekko-gradle-plugin` (group
 `io.github.jakala-germany`); Kotlin and Swift sources keep the package `com.jakala.gekko`.

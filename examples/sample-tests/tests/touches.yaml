@@ -10,6 +10,7 @@ steps:
   - say: The first row has scrolled away
     platform: [android, ios]
     do: { assertNotVisible: { id: sample.row.1 } }
-  - say: A row further down is on screen, the list did not fling to its end
+  # How far it moved depends on the height of the screen; the exact distance is checked from the log (check-touches.sh)
+  - say: The list did not fling to its end
     platform: [android, ios]
-    do: { assertVisible: { id: sample.row.35 } }
+    do: { assertNotVisible: { id: sample.row.60 } }

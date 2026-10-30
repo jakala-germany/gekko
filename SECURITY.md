@@ -60,6 +60,9 @@ puts a small agent into debug builds of the app under test (on the web it inject
       listed, and nothing is inherited from the folder above), handed to the agent and the runner through the launch
       environment, and a loopback `Host` header without an `Origin` is required, so other users and web pages are turned
       away.
+    - iPhones on a USB cable: the agent and the runner listen on the phone's loopback only and are reached through a
+      usbmuxd forward, so nothing listens on the network. Like on Android, each gets a key of its own, derived from the
+      token, the UDID and its port, through the launch environment; the token never goes onto the phone.
     - Web bridge (a Node process with Playwright that the CLI starts for a browser session): it listens on `127.0.0.1`
       only, signs and checks like the iOS servers, needs a loopback `Host` and no `Origin` header, so a web page open in
       any browser on the machine cannot reach it, and it offers a fixed list of operations: it never runs JavaScript, a

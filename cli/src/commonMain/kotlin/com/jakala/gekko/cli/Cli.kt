@@ -87,28 +87,29 @@ private abstract class DeviceCommand(name: String) : CliktCommand(name = name) {
             "--serial",
             "-s",
             help =
-                "adb serial, simulator UDID or web browser (chromium, firefox, webkit; -2, -3 for more) of the device",
+                "adb serial, UDID of a simulator or an iPhone on a USB cable, or web browser (chromium, firefox, webkit; " +
+                    "-2, -3 for more) of the device",
         )
     val root by option("--project", help = "Directory containing gekko.yaml").convert { slashes(it) }.default(".")
     private val requestedPlatform by
         option(
             "--platform",
-            help = "android, ios (simulator) or web; inferred from -s when that is a simulator UDID or a browser name",
+            help = "android, ios or web; inferred from -s when that is a simulator or iPhone UDID or a browser name",
         )
 
-    /** `--platform`, else web when `-s` names a browser, ios when it names a booted simulator, else android. */
-    protected val platformName: String
-        get() {
-            requestedPlatform?.let {
-                return it
-            }
-            val wanted = serial
-            return when {
+    /**
+     * `--platform`, else web when `-s` names a browser, ios when it names a booted simulator or an iPhone on a USB
+     * cable, else android. Looked up once: finding an iPhone asks `devicectl`.
+     */
+    protected val platformName: String by lazy {
+        val wanted = serial
+        requestedPlatform
+            ?: when {
                 wanted != null && WebSessions.isWebId(wanted) -> "web"
-                wanted != null && wanted in SimctlDevice.bootedUdids() -> "ios"
+                wanted != null && (wanted in SimctlDevice.bootedUdids() || IosDevices.isPhysical(wanted)) -> "ios"
                 else -> "android"
             }
-        }
+    }
 
     protected val platform: Platform
         get() {
@@ -123,8 +124,16 @@ private abstract class DeviceCommand(name: String) : CliktCommand(name = name) {
     protected fun device(): Device {
         return when (platform) {
             Platform.Android -> AdbDevice(androidSerial()).also { it.requireSupportedApi() }
-            Platform.Ios -> SimctlDevice(serial)
+            Platform.Ios -> iosDevice()
             Platform.Web -> webDevice()
+        }
+    }
+
+    private fun iosDevice(): Device {
+        try {
+            return IosDevices.forSerial(serial)
+        } catch (error: IllegalStateException) {
+            failWith(error)
         }
     }
 
@@ -230,12 +239,14 @@ private abstract class SelectorCommand(name: String) : DeviceCommand(name) {
 
 private class DevicesCommand : CliktCommand(name = "devices") {
     override fun help(context: Context): String {
-        return "List connected Android devices, booted iOS simulators and running web sessions; a TV is marked tv"
+        return "List connected Android devices, booted iOS simulators, iPhones on a USB cable (physical) and running " +
+            "web sessions; a TV is marked tv"
     }
 
     override fun run() {
         AdbDevice.listSerials().forEach { say("android $it${if (AdbDevice(it).isTv) " tv" else ""}") }
         SimctlDevice.bootedSimulators().forEach { say("ios ${it.udid}${if (it.isTv) " tv" else ""}") }
+        PhysicalIosDevice.attachedUdids().forEach { say("ios $it (physical)") }
         WebSessions.running().forEach { say("web $it") }
     }
 }
@@ -616,7 +627,7 @@ private class RunCommand : DeviceCommand("run") {
                 "--app",
                 help =
                     "Install this build before the tests (implies --install); repeat it for several platforms: " +
-                        ".apk goes to Android devices, .app or .zip to iOS simulators",
+                        ".apk goes to Android devices, .app or .zip to iOS simulators, .ipa (or .app) to iPhones",
             )
             .multiple()
     val devices by
@@ -707,24 +718,28 @@ private class RunCommand : DeviceCommand("run") {
         return "${results.count { it.failure == null }}/${results.size} passed$note$suffix"
     }
 
-    /** The build of [apps] that fits [platform]: `.apk` for Android, `.app` or `.zip` for an iOS simulator. */
-    private fun appFor(platform: Platform): String? {
+    /**
+     * The build of [apps] that fits the device: `.apk` for Android, `.app` or `.zip` for an iOS simulator, and for an
+     * iPhone also `.ipa`, which is preferred there.
+     */
+    private fun appFor(platform: Platform, physical: Boolean): String? {
         val wanted =
-            when (platform) {
-                Platform.Android -> listOf(".apk")
-                Platform.Ios -> listOf(".app", ".zip", ".app/")
-                Platform.Web -> emptyList()
+            when {
+                platform == Platform.Android -> listOf(".apk")
+                platform == Platform.Web -> emptyList()
+                physical -> listOf(".ipa", ".app", ".zip", ".app/")
+                else -> listOf(".app", ".zip", ".app/")
             }
-        return apps.firstOrNull { path -> wanted.any { path.endsWith(it) } }
+        return wanted.firstNotNullOfOrNull { suffix -> apps.firstOrNull { it.endsWith(suffix) } }
     }
 
     private fun installIfAsked(device: Device, project: Project, platform: Platform, strict: Boolean) {
         if (!install && apps.isEmpty()) return
-        val mine = appFor(platform)
+        val mine = appFor(platform, device is PhysicalIosDevice)
         if (apps.isNotEmpty() && mine == null) {
             // With several platforms a build for only one of them is fine; the others keep what is installed
             if (strict)
-                fail("--app: no build for ${platform.key} (.apk for Android, .app or .zip for iOS; none for web)")
+                fail("--app: no build for ${platform.key} (.apk for Android, .app, .zip or .ipa for iOS; none for web)")
             return
         }
         try {
@@ -783,9 +798,24 @@ private class RunCommand : DeviceCommand("run") {
         if (serial != null) fail("Use either --devices or --serial")
         val project = Project.load(root)
         val units = selectTests(project, wanted) ?: return
+        val simulators = SimctlDevice.bootedUdids()
+        // devicectl is only asked when an id could be an iPhone (or for `all`): it takes a second
+        val physical =
+            if (
+                ids == listOf(DeviceResolver.ALL) ||
+                    ids.any { PhysicalIosDevice.looksLikeUdid(it) && it !in simulators }
+            )
+                PhysicalIosDevice.attachedUdids()
+            else emptyList()
         val resolved =
             try {
-                DeviceResolver.resolve(ids, AdbDevice.listSerials(), SimctlDevice.bootedUdids(), WebSessions.running())
+                DeviceResolver.resolve(
+                    ids,
+                    AdbDevice.listSerials(),
+                    simulators,
+                    WebSessions.running(),
+                    physical,
+                )
             } catch (error: IllegalStateException) {
                 failWith(error)
             }

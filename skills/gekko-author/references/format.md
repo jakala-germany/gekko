@@ -119,7 +119,7 @@ teardown: [account-cleanup]      # optional flows, run once after the last test
 | `back` | `{ back: true }` | System back button (Android) or history back (web). With the keyboard up on Android, the first back closes it, as on a phone. On Android 13 and newer the system runner presses it (an app takes back through callbacks there), so the first back of a run starts the runner. iOS has no back key: the step fails. |
 | `pressKey` | `{ pressKey: enter }`<br>`{ pressKey: { key: backspace, times: 2 } }`<br>`{ pressKey: { key: home, system: true } }` | Presses a key `times` times (default 1) in one request. `enter`, `backspace` (erases to the left) and `tab` go to the field that has the input focus: the step waits for a field that takes text to get it (put it there first, e.g. with a `tap`) and fails when none does; on iOS a `tab` types a tab character. `back` and `home` (a real button, so it leaves the app) work on Android; on iOS `home` works and `back` does not. An Android key code number (`"66"`) works on Android. The in-app agent presses what it can inside the app; `home`, a key code and a key of an app that is not in front go to the system runner, which presses any key, and `system: true` sends it there at once. On the web `enter`, `tab`, `escape`, `space`, `backspace`, `delete` (the forward delete), `home`, `end`, `pageup`, `pagedown`, `up`, `down`, `left`, `right` or any Playwright key name (`a`, `Shift+A`) goes to the focused element. Erase with `backspace`: `delete` is the web's forward delete, and no key on Android and iOS. The buttons of a TV remote (`up`, `down`, `left`, `right`, `select`, `playPause`, `menu`) go to the system runner (Android key codes, `XCUIRemote` on an Apple TV, where `back` is the menu button); on the web they are the arrow keys, `select` is `Enter`. With `until: <selector>` (`{ pressKey: { key: down, until: { id: row.sports }, max: 15 } }`) the key is pressed until that element has the focus, at most `max` times (default 20), and the step fails as soon as a press did not move the focus: `focus stuck on row.news after 4 presses`. `until` is not combined with `times`. See "TV". |
 | `hideKeyboard` | `{ hideKeyboard: true }` | Closes the keyboard when it is open; do it before a scroll or swipe over the lower part of the screen. |
-| `openLink` | `{ openLink: "example://item/42" }` | Opens a URL or deep link (Android intent, `simctl openurl` on a simulator, a navigation of the page on the web: an address starting with `/`, `.`, `?` or `#` is relative to the current page). |
+| `openLink` | `{ openLink: "example://item/42" }` | Opens a URL or deep link (Android intent, `simctl openurl` on a simulator, `devicectl` on an iPhone, a navigation of the page on the web: an address starting with `/`, `.`, `?` or `#` is relative to the current page). |
 | `launchApp` | `{ launchApp: {} }`<br>`{ launchApp: { clearState: true } }`<br>`{ launchApp: { arguments: { feature: "on" } } }` | Starts the app (again). `clearState: true` wipes its data first. `arguments` become Android intent extras (strings), iOS launch arguments (`-feature on`) and query parameters on the web; keys are letters, digits, `_` or `.`, starting with a letter. |
 | `stopApp` | `{ stopApp: true }` | Quits the app, keeping its data. |
 | `clearState` | `{ clearState: true }` | Wipes the app data and quits the app; follow it with `launchApp`. |
@@ -129,8 +129,8 @@ teardown: [account-cleanup]      # optional flows, run once after the last test
 | `setDarkMode` | `{ setDarkMode: true }` | Dark or light mode; restored when the test ends. Android needs API 29 or newer. |
 | `setOrientation` | `{ setOrientation: landscape }` | `portrait` or `landscape`; goes through the system runner and is put back to portrait when the test ends. |
 | `setAirplaneMode` | `{ setAirplaneMode: true }` | Android (API 30 or newer) and the web (the page goes offline); not on iOS simulators. Restored when the test ends. |
-| `setLocation` | `{ setLocation: { latitude: 52.52, longitude: 13.40 } }` | Android emulators, physical Android devices and iOS simulators. A physical Android device (or an emulator with `GEKKO_MOCK_LOCATION=1`) gets the location from the system runner through Android's mock location providers; gekko switches the runner on as the mock location app (`appops`), so nothing has to be set by hand, and ends the mock location when the test ends. |
-| `setPermissions` | `{ setPermissions: { location: allow, notifications: deny } }` | Values are `allow` or `deny`. Names: `location`, `camera`, `microphone`, `notifications`, `contacts`, `calendar`, `photos`; on iOS simulators only `location`, `microphone`, `contacts`, `calendar`, `photos`. On Android a full permission name (`android.permission.CAMERA`) also works. Revoking a permission can restart the app process. |
+| `setLocation` | `{ setLocation: { latitude: 52.52, longitude: 13.40 } }` | Android emulators, physical Android devices, iOS simulators and iPhones (`devicectl`; the simulated position ends with the test). A physical Android device (or an emulator with `GEKKO_MOCK_LOCATION=1`) gets the location from the system runner through Android's mock location providers; gekko switches the runner on as the mock location app (`appops`), so nothing has to be set by hand, and ends the mock location when the test ends. |
+| `setPermissions` | `{ setPermissions: { location: allow, notifications: deny } }` | Values are `allow` or `deny`. Names: `location`, `camera`, `microphone`, `notifications`, `contacts`, `calendar`, `photos`; on iOS simulators only `location`, `microphone`, `contacts`, `calendar`, `photos`; not on an iPhone, where a permission prompt is answered with `tap: { text: Allow, system: true }` and every fresh start resets them. On Android a full permission name (`android.permission.CAMERA`) also works. Revoking a permission can restart the app process. |
 | `mock` | `{ mock: { url: "https://api.example.com/v1/profile", file: profile.json } }`<br>`{ mock: { url: "https://api.example.com/v1/profile", status: 503, delayMs: 2000 } }` | Answers the requests of the app that match with a canned response instead of the real backend; the test undoes every mock when it ends. See "Network mocks". |
 | `clearMocks` | `{ clearMocks: true }` | Removes every mock again, so the following requests go to the real backend. |
 | `repeat` | `{ repeat: { times: 3, steps: [ { say: Next page, do: { swipe: { direction: left } } } ] } }`<br>`{ repeat: { while: { visible: { id: Banner.Close } }, max: 5, steps: [...] } }` | Runs the nested steps in a row. Exactly one of `times` and `while`; `while` repeats as long as the condition holds and fails when it still holds after `max` rounds (default 10). |
@@ -347,7 +347,7 @@ steps:
 
 ## What works where
 
-| | Android | iOS simulator | Web (Chromium, Firefox, WebKit) |
+| | Android | iOS (simulator and iPhone) | Web (Chromium, Firefox, WebKit) |
 |---|---|---|---|
 | All selector keys, `tap`, `doubleTap`, `longPress` (also with `point`), `type`, `typeFocused`, `pressKey` (`enter`, `backspace`, `tab`), `eraseText`, `scroll`, `scrollUntilVisible`, `swipe`, `drag`, assertions, `waitForAnimationToEnd`, `wait`, `takeScreenshot`, `copyText`, `hideKeyboard`, `openLink`, `launchApp`, `stopApp`, `clearState`, `setDarkMode`, `setOrientation`, `repeat`, `use`, `system: true` on `tap`, `doubleTap`, `longPress`, `swipe`, `drag`, `typeFocused` and `pressKey` | yes | yes | yes |
 | `tap` with `point` | yes | no | no |
@@ -357,12 +357,12 @@ steps:
 | `pressKey` with `home` or a key code, `back` | yes | `home` only: `back` and a key code fail with the server's message | history back, any Playwright key name |
 | `setAirplaneMode` | yes | no: the step fails ("is not supported") | yes (offline) |
 | `launchPackage`, `stopPackage` | yes | no | no |
-| `setLocation` | yes (emulators through the console, physical devices through the system runner) | simulators only | yes |
-| `setPermissions` | all names, or a full permission name | `location`, `microphone`, `contacts`, `calendar`, `photos` | `location`, `camera`, `microphone`, `notifications`, `clipboard` or a Playwright permission name |
+| `setLocation` | yes (emulators through the console, physical devices through the system runner) | simulators and iPhones | yes |
+| `setPermissions` | all names, or a full permission name | simulators: `location`, `microphone`, `contacts`, `calendar`, `photos`; iPhones: no (the step fails) | `location`, `camera`, `microphone`, `notifications`, `clipboard` or a Playwright permission name |
 | `checked` | switches, checkboxes, radio buttons | switches and toggle buttons (iOS 17 and later for toggle buttons) | checkboxes, radio buttons, `aria-checked` and `aria-pressed` |
 | `mock`, `clearMocks` | OkHttp and `HttpURLConnection` of a debuggable build with the gekko Gradle plugin, on emulators and devices | everything on `URLSession`, simulators only | every request of the page (not the ones a service worker answers) |
 
-iOS runs on simulators only. Steps that only one platform can do go behind `platform: android`, `platform: ios` or `platform: web` (or a list such as `platform: [android, web]`) so the same file runs everywhere. Platform-only values for an id belong to the same rule: `id: { android: a }` alone needs `platform: android`.
+iOS runs on simulators and on iPhones on a USB cable; an iPhone has no `--record`, no `setPermissions` and no network mocks, and an Apple TV is a simulator only. Steps that only one platform can do go behind `platform: android`, `platform: ios` or `platform: web` (or a list such as `platform: [android, web]`) so the same file runs everywhere. Platform-only values for an id belong to the same rule: `id: { android: a }` alone needs `platform: android`.
 
 ### On the web
 
@@ -427,7 +427,7 @@ steps:
 | Platform | Devices | What it needs |
 |---|---|---|
 | Android | emulators and physical devices | a debuggable build with the gekko Gradle plugin (`networkMocks` is on by default, unless the plugin is told to use an agent of another release) |
-| iOS | simulators only (there is no real-device support at all) | the gekko agent injected into the app (`ios.agentFramework`) |
+| iOS | simulators only (not on iPhones) | the gekko agent injected into the app (`ios.agentFramework`) |
 | Web | Chromium, Firefox and WebKit | nothing in the page |
 
 A library counts as covered when it makes its requests through one of the covered clients. gekko's own end-to-end tests run OkHttp and `HttpURLConnection` (Android), `URLSession` (iOS) and `fetch` (web); the other names follow from how those libraries send their requests. When a client of yours is not answered, the warning "network mock was never used" at the end of the test tells you.
@@ -453,7 +453,7 @@ A library counts as covered when it makes its requests through one of the covere
   - Background sessions (`URLSessionConfiguration.background`).
   - A session whose `protocolClasses` the app replaces itself.
   - `bodyContains` on a request whose body the app gave as its own `InputStream` (a body set with `httpBody`, the usual JSON or GraphQL case, works).
-- Real iPhones are not supported by gekko.
+- Not on iPhones.
 
 **Web (Chromium, Firefox, WebKit)**
 
