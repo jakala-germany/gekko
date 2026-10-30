@@ -101,7 +101,7 @@ The `gekko-setup` skill does steps 2, 4 and 5 for you and checks the result (see
 
    Run the tests with `gekko run --platform ios`.
 
-Details: [iOS app in the `gekko-setup` skill](skills/gekko-setup/SKILL.md#ios-app).
+Details: [iOS app in the `gekko-setup` skill](skills/gekko-setup/SKILL.md#ios-app). An iPhone on a USB cable needs the agent in a debug build and a runner signed for your team: see [iPhones](#iphones-physical-devices).
 
 **Web app?** Nothing goes into the app, so steps 2 and 4 are not needed. Needs gekko 1.2.0. Instead:
 
@@ -184,7 +184,7 @@ Every action, selector, variable and the rules of the format: [Test and flow for
 ## Running tests
 
 ```bash
-gekko devices                              # adb serials, booted simulators and running web sessions
+gekko devices                              # adb serials, booted simulators, iPhones on a USB cable and running web sessions
 gekko tree                                 # what is on screen (ids, texts, actions, pane elements)
 gekko tree --format idb                    # the same in the shape of idb's tree (iOS); --format adb: uiautomator dump (Android)
 gekko check                                # read all tests, flows and panes, no device needed
@@ -216,11 +216,24 @@ Sources, rules and the CI setup: [Heal in the CLI reference](skills/gekko-setup/
 
 - **Android.** The Gradle plugin from the quick start adds the agent to the variants you list. It starts itself and needs no app code. It also lets tests answer the app's network requests from files (`mock` steps; `gekko { networkMocks.set(false) }` switches that off).
 - **iOS.** Nothing in the app: the CLI injects `GekkoAgent.framework` into the **simulator** app at launch. The settings are in the iOS note of the quick start.
+- **iPhone.** A device build is signed, so the agent cannot be injected: see [iPhones](#iphones-physical-devices).
 - **Web.** Nothing in the app either: gekko opens `app.web` in a browser it controls through Playwright and injects a script that only reads the page. Elements are named by `data-testid` (or `flt-semantics-identifier` for Flutter web), text and accessible labels. The settings are in the web note of the quick start and the `web:` keys of the [CLI reference](skills/gekko-setup/references/cli.md#gekkoyaml).
 - **Versions.** Keep the plugin version and the CLI version in step; the CLI refuses an agent or runner with another protocol number and says what to update.
 - **Skills.** `gekko-setup` wires an Android app, an iOS app, a web app or a test repo (including CI workflows); `gekko-author` is the daily loop for writing and repairing tests with Claude.
 
 Step by step with the checks: [`gekko-setup`](skills/gekko-setup/SKILL.md).
+
+### iPhones (physical devices)
+
+An iPhone on a USB cable works with `-s <UDID>`, `--devices` and `gekko devices` (`ios <UDID> (physical)`) like a simulator, with these differences:
+
+- **Needs.** Xcode 27 (gekko runs `xcrun devicectl`), iOS 17 or newer, a USB cable, Developer Mode on, *Settings › Developer › Enable UI Automation* on, the phone unlocked (set Auto-Lock to *Never* for the run) and an Apple developer team that can sign for it (Xcode signed in to that team: the runner and the app are built with automatic signing).
+- **The app.** A device build is signed, so gekko cannot inject the agent as it does on simulators. Add the `GekkoAgent` product of this Swift package to the **debug** configuration of the app (never to a build for users) and build it for the device (`Debug-iphoneos`). Name the build in `ios.deviceApp` (an `.ipa`, an `.app` or a zip with an `.app`) or pass it with `--app`. The agent stays dormant until gekko starts the app.
+- **The system runner.** It is signed for your team and therefore not part of the release: build it once with `scripts/build-ios-runner.sh --device --team TEAMID --install` (needs `xcodegen`; the bundle prefix defaults to `gekko.<teamid>`, `--bundle-prefix` sets another, so it never claims App IDs of another team; `--udid <UDID>` builds for that phone and registers it with the team, which a team without devices, such as a Personal Team, needs first). `ios.deviceRunnerDir` or `GEKKO_IOS_DEVICE_RUNNER_DIR` name another place.
+- **Trust.** The first app of a developer that is not in the App Store does not start until the phone trusts that developer: *Settings › General › VPN & Device Management*, the developer, *Trust* (the phone needs internet for it). iOS forgets the trust when the last app of that developer is removed, so after `gekko uninstall` or `--uninstall` the next run needs it again.
+- **Fresh start.** Nothing can clear the data of one app on a phone from outside, so every test uninstalls and reinstalls the build (`ios.deviceApp` or `--app` is needed). That also resets the permissions; the keychain survives an uninstall.
+- **What does not work.** `--record`, `setPermissions`, `ios.permissions` and network mocks fail with a message (answer a permission prompt with `tap: { text: Allow, system: true }`); what an iOS simulator cannot do, an iPhone cannot do either. An Apple TV works as a simulator only.
+- **Try it.** `scripts/e2e-ios-device.sh -s <UDID> --team <TEAMID>` builds the sample app and the runner, runs the sample tests and leaves everything in `build/e2e-device/`. A run with `GEKKO_DEBUG=1` logs every `devicectl` call.
 
 ## In CI
 
@@ -241,7 +254,7 @@ Workflow templates for pull requests, nightly runs and an app repository are in 
 
 - **Host:** macOS arm64, Linux x64 or Windows x64 (iOS needs macOS). The CLI is a native binary and needs no JVM, no Perl and no shell; `--heal api` uses `curl` (Windows 10 and newer ship it). On Windows `~/.gekko` is `%USERPROFILE%\.gekko`.
 - **Android:** `adb` (on Windows the platform-tools of the Android SDK on your `PATH`); the agent needs minSdk 21, the emulator or device that runs the tests API 24 (Android 7.0) or newer.
-- **iOS:** simulators only, iOS 15 or newer, Xcode with a simulator.
+- **iOS:** simulators with iOS 15 or newer, Xcode with a simulator; iPhones on a USB cable with iOS 17 or newer and Xcode 27 (`xcrun devicectl`), see [iPhones](#iphones-physical-devices).
 - **Web:** Node.js 18 or newer; `gekko install --platform web` downloads Playwright and the browsers (on Linux CI add `--with-deps`).
 - **Compatibility:** semver from 1.0 for the YAML format, `gekko.yaml`, the CLI and the Gradle plugin; details in the [CLI reference](skills/gekko-setup/references/cli.md).
 - **Limits:** Android-only actions, API levels, SwiftUI taps, groups and the web are listed in [How gekko works](docs/how-it-works.md#limits).

@@ -1,0 +1,35 @@
+name: Sample
+options:
+  bundleIdPrefix: com.jakala.gekko
+  deploymentTarget:
+    iOS: "15.0"
+# The sample app for physical devices: a signed debug build that links the GekkoAgent package, because a device build
+# cannot get the agent injected the way a simulator build does. scripts/build-sample-ios-device.sh generates and builds it.
+packages:
+  Gekko:
+    path: ..
+targets:
+  Sample:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    dependencies:
+      - package: Gekko
+        product: GekkoAgent
+        embed: true
+    settings:
+      base:
+        # The app's own id; build-sample-ios-device.sh sets SAMPLE_BUNDLE_ID for a team. PRODUCT_BUNDLE_IDENTIFIER on
+        # the command line would also rename the embedded GekkoAgent.framework, and iOS refuses an app whose framework
+        # has the app's id
+        SAMPLE_BUNDLE_ID: com.jakala.gekko.sample
+        PRODUCT_BUNDLE_IDENTIFIER: $(SAMPLE_BUNDLE_ID)
+        GENERATE_INFOPLIST_FILE: YES
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_KEY_CFBundleDisplayName: Sample
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        # As in the simulator build (build-sample-ios.sh): iOS shows no location prompt to an app without it
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: The sample app asks for the location to show a system prompt.
+        TARGETED_DEVICE_FAMILY: "1"

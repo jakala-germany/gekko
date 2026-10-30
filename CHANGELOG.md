@@ -6,11 +6,13 @@
 
 **New**
 
-- Upcoming additions go here
+- iPhones on a USB cable are supported (`-s <UDID>`, `--devices`, `gekko devices` lists them as `ios <UDID> (physical)`): gekko installs, launches, screenshots and sets dark mode and location through `xcrun devicectl` (Xcode 27, iOS 17 or later) and reaches the agent and the XCUITest runner through usbmuxd, so nothing listens on the network. The app links the `GekkoAgent` package in its debug build (a signed build cannot get the agent injected); a fresh start reinstalls `ios.deviceApp` (or `--app`, which also takes an `.ipa`); the runner is built for the team with `scripts/build-ios-runner.sh --device --team TEAMID --install`. `--record` and `setPermissions` are not available on an iPhone. `scripts/e2e-ios-device.sh` tries the sample tests on a phone
+- New settings `ios.deviceApp` and `ios.deviceRunnerDir` (`GEKKO_IOS_DEVICE_RUNNER_DIR`)
 
 **Changed**
 
-- Upcoming changes go here
+- `setLocation` ends the simulated position when the test ends on iOS simulators too (it used to stay set)
+- A system runner that does not start now shows the tail of its log in the error
 
 ## [1.7.0]
 
