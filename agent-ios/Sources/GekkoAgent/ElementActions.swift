@@ -27,7 +27,7 @@ enum ElementActions {
         if let input = textInput(for: element), input.isFirstResponder || input.becomeFirstResponder() {
             return .handled
         }
-        if let control = object as? UIControl, control.isEnabled {
+        if let control = object as? UIControl, control.isEnabled, listens(control) {
             // A real touch ends with touchUpInside and primaryActionTriggered, and UIKit sends the second along with the
             // first (iOS 27): a control that listens to touchUpInside gets only that, one that only listens to the second
             // (a button made from a UIAction, a bar button) only the second, so that nothing acts twice
@@ -44,14 +44,49 @@ enum ElementActions {
         return selectCell(containing: element) ? .sent : .rejected
     }
 
-    /// A touch at a point: the innermost enabled element there that can be operated.
+    /// A touch at a point: the innermost enabled element there that can be operated, among those a real touch would
+    /// reach. UIKit's hit-testing says which view that is: the views of a screen a sheet covers are still in the tree, and
+    /// one of them can be smaller than the button above it. A control that nothing listens to is drawn inside the one
+    /// that acts (the button a bar button item draws its image with): sending it actions does nothing, so it is passed over.
     static func tap(at point: CGPoint, among elements: [Element]) -> TapResult {
+        let hit = hitView(at: point)
         let candidates = elements.filter {
             $0.enabled && $0.frame.contains(point)
                 && ($0.actions.contains("click") || $0.actions.contains("setText") || $0.object is UITableViewCell || $0.object is UICollectionViewCell)
+                && (($0.object as? UIControl).map(listens) ?? true || textInput(for: $0) != nil)
+                && reaches(hit, $0.object)
         }
         guard let target = candidates.min(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { return .rejected }
         return tap(target)
+    }
+
+    /// The accessibility container of any element: Swift only declares it on some of the classes that have it.
+    private static let containerSelector = NSSelectorFromString("accessibilityContainer")
+
+    /// The view a real touch at the point lands on: UIKit's hit-testing in the frontmost window that takes it.
+    private static func hitView(at point: CGPoint) -> UIView? {
+        for window in TreeReader.windows().reversed() where window.isUserInteractionEnabled {
+            if let view = window.hitTest(window.convert(point, from: window.screen.coordinateSpace), with: nil) { return view }
+        }
+        return nil
+    }
+
+    /// Whether a touch landing on `hit` is inside the element: the element's view, or the view that holds it as an
+    /// accessibility element, is the hit view or one around it. Without a hit view nothing is ruled out.
+    private static func reaches(_ hit: UIView?, _ object: NSObject) -> Bool {
+        guard let hit else { return true }
+        var current: Any? = object
+        for _ in 0..<64 {
+            guard let item = current as? NSObject else { return false }
+            if let view = item as? UIView { return hit.isDescendant(of: view) }
+            current = item.responds(to: containerSelector) ? item.perform(containerSelector)?.takeUnretainedValue() : nil
+        }
+        return false
+    }
+
+    /// Whether a touch ending on the control reaches anything: a target-action or a UIAction for the events a touch sends.
+    static func listens(_ control: UIControl) -> Bool {
+        return !handledEvents(of: control).intersection([.touchUpInside, .primaryActionTriggered]).isEmpty
     }
 
     /// The events the control has a target-action or a UIAction for.

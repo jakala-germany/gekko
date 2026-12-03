@@ -57,7 +57,9 @@ python3 -I scripts/check-roles.py "$OUT/controls-agent.json" "$OUT/controls-runn
 "$GEKKO" tap --id sample.controls.done "${DEVICE[@]}"
 
 # A screen of UIKit views. The agent reads a table row as a cell, as the system runner does, and sends the accessibility
-# label and value of a button that shows another title. A tap on a bar button acts once
+# label and value of a button that shows another title. A tap on a bar button acts once. A touch at a point (tapAt, which
+# clients other than the CLI send) reaches what a finger there would: the action of a bar button made from an image,
+# which draws it with a button nothing listens to, and the button of an overlay rather than the smaller button below it
 "$GEKKO" tap --id sample.uikit "${DEVICE[@]}"
 "$GEKKO" assert --id sample.uikit.result --text "Result: none" "${DEVICE[@]}"
 read_trees uikit
@@ -75,6 +77,16 @@ expect_field sample.uikit.labelled description "Go further"
 expect_field sample.uikit.labelled value "3 of 5"
 "$GEKKO" tap --id sample.uikit.settings "${DEVICE[@]}"
 "$GEKKO" assert --id sample.uikit.result --text "Result: settings 1" "${DEVICE[@]}"
+tap_at() {
+  read -r x y <<<"$(python3 -I scripts/node-of.py "$OUT/uikit-agent.json" "$1" center)"
+  python3 -I scripts/agent-call.py "$UDID" "{\"type\": \"tapAt\", \"x\": $x, \"y\": $y}"
+}
+tap_at sample.uikit.settings
+"$GEKKO" assert --id sample.uikit.result --text "Result: settings 2" "${DEVICE[@]}"
+"$GEKKO" tap --id sample.uikit.overlay.open "${DEVICE[@]}"
+"$GEKKO" assert --id sample.uikit.overlay "${DEVICE[@]}"
+tap_at sample.uikit.behind
+"$GEKKO" assert --id sample.uikit.result --text "Result: overlay closed" "${DEVICE[@]}"
 "$GEKKO" tap --id sample.uikit.close "${DEVICE[@]}"
 
 # A permission prompt covers the app, which stays active below it, so its agent cannot see the prompt: gekko asks the
