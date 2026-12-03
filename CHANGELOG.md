@@ -10,7 +10,7 @@
 
 **Changed**
 
-- Upcoming changes go here
+- tvOS in-app agent: the full-screen keyboard that a `type` opens now hides the app below it in the tree, as for VoiceOver and XCUITest (it is modal for accessibility, see below), so a step after the `type` that looks for an element of the app does not find it while the keyboard is up. Close the keyboard first with `pressKey: menu`, as a person does with the remote
 
 **Fixed**
 
