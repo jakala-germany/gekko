@@ -1,0 +1,9 @@
+name: A UIKit search field hears every key from its delegate
+tags: [ios-only, keys]
+steps:
+  - say: Open the UIKit screen
+    do: { tap: { id: sample.uikit } }
+  - say: Type into the search field
+    do: { type: { id: sample.uikit.search, value: gekko } }
+  - say: The delegate saw each character
+    do: { assertVisible: { id: sample.uikit.query, text: "Query: gekko" } }

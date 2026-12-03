@@ -18,6 +18,7 @@
 - iOS in-app agent: a view that is modal for accessibility (`accessibilityViewIsModal`, such as a full-screen sheet of the app's own that stays in the window) did not hide what lies below it, so a selector matched an element of the covered screen. Its siblings are now left out of the tree, as for VoiceOver and XCUITest
 - iOS in-app agent: what XCUITest reads below an element through UIKit's automation elements is now read the same way: the texts and the switch of a SwiftUI row that VoiceOver reads as one element, and all the views of a cell that hands VoiceOver only some of them (a swiped cell of SwipeCellKit offers only its actions, so its texts were missing from the tree)
 - iOS in-app agent: sends the accessibility label and the value of an element apart (`description`, `value`), as the system runner does since 1.6.0, so a client that reads them gets them from both
+- iOS in-app agent: `type` and `typeFocused` ask the delegate of a UIKit field before they insert the text (`textField(_:shouldChangeCharactersIn:replacementString:)`, `textView(_:shouldChangeTextIn:replacementText:)`), as the keyboard does for every key: an app that keeps what was typed there (a search screen) did not see the text, and searched for nothing. A delegate that says no gets nothing inserted
 
 ## [1.6.0]
 

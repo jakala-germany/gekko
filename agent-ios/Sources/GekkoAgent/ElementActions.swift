@@ -109,7 +109,9 @@ enum ElementActions {
         if text.isEmpty { return .typed }
         guard let input = view as? UIKeyInput else { return .notEditable }
         let before = contents(of: view)
-        input.insertText(text)
+        if delegateAllows(text, in: view) {
+            input.insertText(text)
+        }
         // A field that cannot be read cannot be checked: it got the text
         guard let before else { return .typed }
         let deadline = Date().addingTimeInterval(changeSeconds)
@@ -145,6 +147,34 @@ enum ElementActions {
         return .typed
     }
 
+    /// Asks the delegate of a field before its text changes, as the keyboard does for every key it types: an app that
+    /// reacts to typing there (a search as you type that remembers what was typed) sees the text, which `insertText` on
+    /// its own never shows it. A delegate that says no gets nothing inserted; one that changed the text itself (a
+    /// formatter) has changed it, which the caller sees.
+    private static func delegateAllows(_ text: String, in view: UIView) -> Bool {
+        if let field = view as? UITextField {
+            guard let delegate = field.delegate,
+                  let ask = delegate.textField(_:shouldChangeCharactersIn:replacementString:) else { return true }
+            return ask(field, selectedRange(of: field), text)
+        }
+        if let textView = view as? UITextView {
+            guard let delegate = textView.delegate,
+                  let ask = delegate.textView(_:shouldChangeTextIn:replacementText:) else { return true }
+            return ask(textView, textView.selectedRange, text)
+        }
+        return true
+    }
+
+    /// The selection of a field in UTF-16 units, what the delegate is given: the cursor is a selection of length 0.
+    private static func selectedRange(of field: UITextField) -> NSRange {
+        let length = ((field.text ?? "") as NSString).length
+        guard let selection = field.selectedTextRange else { return NSRange(location: length, length: 0) }
+        let start = field.offset(from: field.beginningOfDocument, to: selection.start)
+        let count = field.offset(from: selection.start, to: selection.end)
+        guard start >= 0, count >= 0, start + count <= length else { return NSRange(location: length, length: 0) }
+        return NSRange(location: start, length: count)
+    }
+
     private static func contents(of view: UIView) -> String? {
         if let field = view as? UITextField { return field.text ?? "" }
         if let textView = view as? UITextView { return textView.text ?? "" }
@@ -156,7 +186,9 @@ enum ElementActions {
     private static func enter(_ text: String, into input: UIView) -> Bool {
         if let field = input as? UITextField {
             field.selectAll(nil)
-            field.insertText(text)
+            if delegateAllows(text, in: field) {
+                field.insertText(text)
+            }
             spin(settleSeconds)
             if field.text != text {
                 field.text = text
@@ -168,7 +200,9 @@ enum ElementActions {
         }
         if let view = input as? UITextView {
             view.selectAll(nil)
-            view.insertText(text)
+            if delegateAllows(text, in: view) {
+                view.insertText(text)
+            }
             spin(settleSeconds)
             if view.text != text {
                 view.text = text
