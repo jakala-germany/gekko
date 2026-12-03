@@ -1,0 +1,15 @@
+name: A view that is modal for accessibility hides what lies below it, and the rest comes back after it
+tags: [ios-only]
+steps:
+  - say: Open the UIKit screen
+    do: { tap: { id: sample.uikit } }
+  - say: Open the modal overlay
+    do: { tap: { id: sample.uikit.modal.open } }
+  - say: The overlay is shown
+    do: { assertVisible: { id: sample.uikit.overlay } }
+  - say: The button below it is not on the screen
+    do: { assertNotVisible: { id: sample.uikit.behind } }
+  - say: Close the overlay
+    do: { tap: { id: sample.uikit.overlay.close } }
+  - say: The button is back
+    do: { assertVisible: { id: sample.uikit.behind } }

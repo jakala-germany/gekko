@@ -15,6 +15,7 @@
 **Fixed**
 
 - iOS in-app agent: a row of a UIKit table (iOS 18 and later) was one element whose text joins the texts of its cell, with nothing below it, so a selector on one text or image of the row found nothing. The row is now a `Cell` with the cell's own texts and images below it, as XCUITest reads it, and it can be tapped (`click`). The iOS sample app gets a screen of UIKit views (`sample.uikit`) for the end-to-end tests
+- iOS in-app agent: a view that is modal for accessibility (`accessibilityViewIsModal`, such as a full-screen sheet of the app's own that stays in the window) did not hide what lies below it, so a selector matched an element of the covered screen. Its siblings are now left out of the tree, as for VoiceOver and XCUITest
 
 ## [1.6.0]
 

@@ -128,7 +128,7 @@ enum TreeReader {
         element.parent = parent
         let nextVisited = visited.union([identity] + (cell.map { [ObjectIdentifier($0)] } ?? []))
         // The cell hands out the same joined text again: its views are what XCUITest reads
-        element.children = (cell?.subviews ?? accessibleChildren(of: object))
+        element.children = modal(cell?.subviews ?? accessibleChildren(of: object))
             .compactMap { build($0, parent: element, visited: nextVisited, secureFrames: secureFrames, focus: focus, focusedFrame: focusedFrame) }
             .flatMap { child -> [Element] in
                 guard repeats(child, parent: element) else { return [child] }
@@ -251,6 +251,18 @@ enum TreeReader {
             return abs(frame.minX - place.minX) < 1 && abs(frame.minY - place.minY) < 1
                 && abs(frame.width - place.width) < 1 && abs(frame.height - place.height) < 1
         }
+    }
+
+    /// What VoiceOver and XCUITest read of [children]: a view that is modal for accessibility (`accessibilityViewIsModal`,
+    /// which UIKit sets on the view of a presented screen) hides its siblings, such as the screen below a full-screen
+    /// sheet that stays in the window. The topmost modal one is read.
+    private static func modal(_ children: [NSObject]) -> [NSObject] {
+        let shown = children.last { child in
+            guard child.accessibilityViewIsModal else { return false }
+            guard let view = child as? UIView else { return true }
+            return !view.isHidden && view.alpha >= 0.01
+        }
+        return shown.map { [$0] } ?? children
     }
 
     private static func accessibleChildren(of object: NSObject) -> [NSObject] {
