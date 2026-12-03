@@ -57,7 +57,7 @@ python3 -I scripts/check-roles.py "$OUT/controls-agent.json" "$OUT/controls-runn
 "$GEKKO" tap --id sample.controls.done "${DEVICE[@]}"
 
 # A screen of UIKit views. The agent reads a table row as a cell, as the system runner does, and sends the accessibility
-# label and value of a button that shows another title
+# label and value of a button that shows another title. A tap on a bar button acts once
 "$GEKKO" tap --id sample.uikit "${DEVICE[@]}"
 "$GEKKO" assert --id sample.uikit.result --text "Result: none" "${DEVICE[@]}"
 read_trees uikit
@@ -73,6 +73,8 @@ expect_field() {
 }
 expect_field sample.uikit.labelled description "Go further"
 expect_field sample.uikit.labelled value "3 of 5"
+"$GEKKO" tap --id sample.uikit.settings "${DEVICE[@]}"
+"$GEKKO" assert --id sample.uikit.result --text "Result: settings 1" "${DEVICE[@]}"
 "$GEKKO" tap --id sample.uikit.close "${DEVICE[@]}"
 
 # A permission prompt covers the app, which stays active below it, so its agent cannot see the prompt: gekko asks the

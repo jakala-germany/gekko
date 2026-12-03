@@ -28,9 +28,14 @@ enum ElementActions {
             return .handled
         }
         if let control = object as? UIControl, control.isEnabled {
-            // A real touch ends with both; a button made from a UIAction only listens to the second one
-            control.sendActions(for: .touchUpInside)
-            control.sendActions(for: .primaryActionTriggered)
+            // A real touch ends with touchUpInside and primaryActionTriggered, and UIKit sends the second along with the
+            // first (iOS 27): a control that listens to touchUpInside gets only that, one that only listens to the second
+            // (a button made from a UIAction, a bar button) only the second, so that nothing acts twice
+            if handledEvents(of: control).contains(.touchUpInside) {
+                control.sendActions(for: .touchUpInside)
+            } else {
+                control.sendActions(for: .primaryActionTriggered)
+            }
             return .sent
         }
         if object.accessibilityActivate() {
@@ -47,6 +52,13 @@ enum ElementActions {
         }
         guard let target = candidates.min(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { return .rejected }
         return tap(target)
+    }
+
+    /// The events the control has a target-action or a UIAction for.
+    private static func handledEvents(of control: UIControl) -> UIControl.Event {
+        var events: UIControl.Event = []
+        control.enumerateEventHandlers { _, _, event, _ in events.formUnion(event) }
+        return events
     }
 
     private static func textInput(for element: Element) -> UIView? {

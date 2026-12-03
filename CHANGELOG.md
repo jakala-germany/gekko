@@ -20,6 +20,7 @@
 - iOS in-app agent: sends the accessibility label and the value of an element apart (`description`, `value`), as the system runner does since 1.6.0, so a client that reads them gets them from both
 - iOS in-app agent: `type` and `typeFocused` ask the delegate of a UIKit field before they insert the text (`textField(_:shouldChangeCharactersIn:replacementString:)`, `textView(_:shouldChangeTextIn:replacementText:)`), as the keyboard does for every key: an app that keeps what was typed there (a search screen) did not see the text, and searched for nothing. A delegate that says no gets nothing inserted
 - iOS in-app agent: `pressKey: enter` in a UIKit text field asks its delegate `textFieldShouldReturn` and then sends `editingDidEndOnExit`, as the return key does. It inserted a "\n", which reaches neither, so a search screen did not search
+- iOS in-app agent: a tap on a control that acts on `primaryActionTriggered` (a bar button, a button made from a UIAction) made it act twice on iOS 27, which sends that event along with `touchUpInside`: a bar button that pushes a screen pushed it twice. A control now gets `touchUpInside` when it listens to it, and `primaryActionTriggered` otherwise
 
 ## [1.6.0]
 
