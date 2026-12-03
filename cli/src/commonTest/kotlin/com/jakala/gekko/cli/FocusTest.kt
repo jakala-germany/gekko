@@ -120,6 +120,29 @@ class FocusTest {
     }
 
     @Test
+    fun theFailureNamesTheCardWhenTheFocusSitsOnAViewWithoutANameInsideOfIt() {
+        val platter = UiNode(role = "View", bounds = Bounds(0, 100, 90, 160), focused = true)
+        val card =
+            UiNode(id = "home.teaser", role = "Button", bounds = Bounds(0, 100, 90, 160), children = listOf(platter))
+        val field = UiNode(id = "home.search", role = "TextField", bounds = Bounds(0, 0, 300, 50))
+        val screen = listOf(UiNode(bounds = Bounds(0, 0, 1000, 600), children = listOf(field, card)))
+
+        assertEquals(
+            "Expected focused: Selector(id=home.search) (focus is on home.teaser)",
+            FocusTree.failure(Selector(id = "home.search"), screen),
+        )
+        assertEquals(platter, FocusTree.focusedNode(screen))
+    }
+
+    @Test
+    fun aFocusWithoutANameAnywhereIsNamedByItsRole() {
+        val platter = UiNode(role = "View", bounds = Bounds(0, 0, 90, 60), focused = true)
+        val screen = listOf(UiNode(bounds = Bounds(0, 0, 99, 99), children = listOf(platter)))
+
+        assertEquals("View", FocusTree.describe(FocusTree.namedFocus(screen)))
+    }
+
+    @Test
     fun aValueFromTheAppCannotStartALineOrBeEndless() {
         val node = UiNode(id = "x", text = "first\nsecond " + "y".repeat(100), bounds = Bounds(0, 0, 1, 1))
 

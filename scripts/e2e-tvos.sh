@@ -28,6 +28,12 @@ if ! "$GEKKO" devices | grep -q "^ios $UDID tv$"; then
   exit 1
 fi
 
+# What the agent reads when a check below fails, so the log shows where the focus was
+dump_tree() {
+  echo "tree:" >&2
+  "$GEKKO" tree --project examples/sample-tests --platform ios -s "$UDID" >&2 || true
+}
+
 "$GEKKO" install sample-ios/build/SampleTV.app --project examples/sample-tests --platform ios -s "$UDID"
 
 # The tests of the remote; the one that is meant to fail runs below
@@ -40,6 +46,7 @@ status=0
 refusal="$("$GEKKO" tap --project examples/sample-tests --platform ios -s "$UDID" --id sample.teaser.1 2>&1)" || status=$?
 if [ "$status" -ne 1 ] || ! grep -q "use pressKey" <<<"$refusal"; then
   echo "tapping on a TV must fail with exit 1 and point to pressKey, got $status: $refusal" >&2
+  dump_tree
   exit 1
 fi
 
@@ -48,6 +55,7 @@ status=0
 refusal="$("$GEKKO" type x --project examples/sample-tests --platform ios -s "$UDID" --id sample.tv.search 2>&1)" || status=$?
 if [ "$status" -ne 1 ] || ! grep -q "focus is on sample.teaser.1" <<<"$refusal"; then
   echo "typing into a field without the focus must fail with exit 1 and say where the focus is, got $status: $refusal" >&2
+  dump_tree
   exit 1
 fi
 

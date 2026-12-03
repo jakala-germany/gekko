@@ -25,6 +25,30 @@ object FocusTree {
         return found
     }
 
+    /**
+     * The node a message names for the focus: the deepest node that has it when that has an id or a text, else the
+     * nearest node around it that has one. The focus can sit on a view without either inside a card (a SwiftUI button
+     * on tvOS 18), and "View" does not tell a person which card it is.
+     */
+    fun namedFocus(windows: List<UiNode>): UiNode? {
+        var found: UiNode? = null
+
+        fun visit(node: UiNode, named: UiNode?) {
+            val name = if (isNamed(node)) node else named
+            if (node.focused) {
+                found = name ?: node
+            }
+            node.children.forEach { visit(it, name) }
+        }
+
+        windows.forEach { visit(it, null) }
+        return found
+    }
+
+    private fun isNamed(node: UiNode): Boolean {
+        return !node.id.isNullOrEmpty() || !node.text.isNullOrEmpty()
+    }
+
     /** True when [node] or a node below it has the focus: the focus of a card can sit on something inside of it. */
     fun holdsFocus(node: UiNode): Boolean {
         return node.focused || node.children.any { holdsFocus(it) }
@@ -74,7 +98,7 @@ object FocusTree {
         if (locate(windows, selector) == null) {
             return "Element not found: $selector"
         }
-        val focus = focusedNode(windows)
+        val focus = namedFocus(windows)
         val where = if (focus == null) "nothing has the focus" else "focus is on ${describe(focus)}"
         return "$EXPECTED_FOCUSED $selector ($where)"
     }
@@ -155,7 +179,7 @@ class FocusWaiter(
                 return if (after == null) {
                     "nothing has the focus after $presses of $key"
                 } else {
-                    "focus stuck on ${FocusTree.describe(after)} after $presses of $key"
+                    "focus stuck on ${FocusTree.describe(FocusTree.namedFocus(windows))} after $presses of $key"
                 }
             }
         }
@@ -163,7 +187,7 @@ class FocusWaiter(
             return "Element not found: $selector after ${pressesOf(max)} of $key"
         }
         return "$selector did not get the focus after ${pressesOf(max)} of $key " +
-            "(focus is on ${FocusTree.describe(FocusTree.focusedNode(windows))})"
+            "(focus is on ${FocusTree.describe(FocusTree.namedFocus(windows))})"
     }
 
     /**
