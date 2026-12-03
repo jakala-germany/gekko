@@ -1,0 +1,9 @@
+name: A view that hands accessibility only some of its views still shows the others
+tags: [ios-only]
+steps:
+  - say: Open the UIKit screen
+    do: { tap: { id: sample.uikit } }
+  - say: The text it leaves out is read
+    do: { assertVisible: { id: sample.uikit.partial.content, text: "Partial content" } }
+  - say: The button it hands out is read
+    do: { assertVisible: { id: sample.uikit.partial.action } }

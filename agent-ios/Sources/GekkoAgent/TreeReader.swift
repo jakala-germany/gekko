@@ -266,6 +266,9 @@ enum TreeReader {
     }
 
     private static func accessibleChildren(of object: NSObject) -> [NSObject] {
+        if let elements = automationElements(of: object) {
+            return elements
+        }
         if let elements = object.accessibilityElements as? [NSObject], !elements.isEmpty {
             return elements
         }
@@ -274,6 +277,17 @@ enum TreeReader {
             return (0..<count).compactMap { object.accessibilityElement(at: $0) as? NSObject }
         }
         return (object as? UIView)?.subviews ?? []
+    }
+
+    private static let automationSelector = NSSelectorFromString("automationElements")
+
+    /// What XCUITest reads below an element, which UIKit's accessibility runtime hands out for automation: the texts and
+    /// the switch of a SwiftUI row that VoiceOver reads as one element, and all the views of a cell that hands VoiceOver
+    /// only some of them (a swiped cell of SwipeCellKit offers only its actions). Nil where there is nothing.
+    private static func automationElements(of object: NSObject) -> [NSObject]? {
+        guard object.responds(to: automationSelector) else { return nil }
+        guard let elements = object.perform(automationSelector)?.takeUnretainedValue() as? [NSObject], !elements.isEmpty else { return nil }
+        return elements
     }
 
     /// [elements] in the order they are read: rows from the top, in a row from the leading edge, and what is in one
