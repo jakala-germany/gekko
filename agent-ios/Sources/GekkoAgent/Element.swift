@@ -4,6 +4,9 @@ final class Element {
     let object: NSObject
     let id: String?
     let text: String?
+    /// The accessibility label and value apart, as XCUITest and the system runner read them (`description`, `value`).
+    let label: String?
+    let value: String?
     let role: String
     let frame: CGRect
     let actions: [String]
@@ -17,10 +20,12 @@ final class Element {
     var children: [Element] = []
     weak var parent: Element?
 
-    init(object: NSObject, id: String?, text: String?, role: String, frame: CGRect, actions: [String], enabled: Bool, checked: Bool? = nil, selected: Bool? = nil, secure: Bool = false, busy: Bool = false, focused: Bool = false) {
+    init(object: NSObject, id: String?, text: String?, label: String? = nil, value: String? = nil, role: String, frame: CGRect, actions: [String], enabled: Bool, checked: Bool? = nil, selected: Bool? = nil, secure: Bool = false, busy: Bool = false, focused: Bool = false) {
         self.object = object
         self.id = id
         self.text = text
+        self.label = label
+        self.value = value
         self.role = role
         self.frame = frame
         self.actions = actions
@@ -54,6 +59,8 @@ final class Element {
         ]
         if let id { json["id"] = id }
         if let text { json["text"] = text }
+        if let label { json["description"] = label }
+        if let value { json["value"] = value }
         if let checked { json["checked"] = checked }
         if let selected { json["selected"] = selected }
         // Only the deepest element of a focus keeps the flag: a SwiftUI node covers the field it wraps

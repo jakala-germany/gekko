@@ -56,12 +56,23 @@ python3 -I scripts/check-roles.py "$OUT/controls-agent.json" "$OUT/controls-runn
   "sample.controls.switch?=Switch"
 "$GEKKO" tap --id sample.controls.done "${DEVICE[@]}"
 
-# A screen of UIKit views. The agent reads a table row as a cell, as the system runner does
+# A screen of UIKit views. The agent reads a table row as a cell, as the system runner does, and sends the accessibility
+# label and value of a button that shows another title
 "$GEKKO" tap --id sample.uikit "${DEVICE[@]}"
 "$GEKKO" assert --id sample.uikit.result --text "Result: none" "${DEVICE[@]}"
 read_trees uikit
 python3 -I scripts/check-roles.py "$OUT/uikit-agent.json" "$OUT/uikit-runner.json" \
   sample.uikit.row.1=Cell sample.uikit.labelled=Button sample.uikit.search=TextField
+expect_field() {
+  local got
+  got="$(python3 -I scripts/node-of.py "$OUT/uikit-agent.json" "$1" "$2")"
+  if [ "$got" != "$3" ]; then
+    echo "the agent must give $1 the $2 \"$3\", got \"$got\" (see $OUT/uikit-agent.json)" >&2
+    exit 1
+  fi
+}
+expect_field sample.uikit.labelled description "Go further"
+expect_field sample.uikit.labelled value "3 of 5"
 "$GEKKO" tap --id sample.uikit.close "${DEVICE[@]}"
 
 # A permission prompt covers the app, which stays active below it, so its agent cannot see the prompt: gekko asks the

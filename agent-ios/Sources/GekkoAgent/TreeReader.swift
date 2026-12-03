@@ -83,6 +83,8 @@ enum TreeReader {
         for element in elements {
             hasher.combine(element.id)
             hasher.combine(element.text)
+            hasher.combine(element.label)
+            hasher.combine(element.value)
             hasher.combine(Element.integer(element.frame.minX))
             hasher.combine(Element.integer(element.frame.minY))
             hasher.combine(Element.integer(element.frame.width))
@@ -115,6 +117,8 @@ enum TreeReader {
             object: object,
             id: identifier(of: object),
             text: secure ? nil : text(of: object),
+            label: secure ? nil : nonEmpty(object.accessibilityLabel),
+            value: secure ? nil : nonEmpty(object.accessibilityValue),
             role: cell != nil ? "Cell" : role(of: object, parent: parent),
             frame: area,
             actions: cell != nil && !ownActions.contains("click") ? ["click"] + ownActions : ownActions,
@@ -342,6 +346,10 @@ enum TreeReader {
         case let button as UIButton: text = button.title(for: .normal) ?? object.accessibilityLabel
         default: text = object.accessibilityLabel ?? (object.accessibilityValue)
         }
+        return (text?.isEmpty ?? true) ? nil : text
+    }
+
+    private static func nonEmpty(_ text: String?) -> String? {
         return (text?.isEmpty ?? true) ? nil : text
     }
 
