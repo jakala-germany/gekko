@@ -137,7 +137,12 @@ enum ElementActions {
         guard let input = view as? UIKeyInput else { return .notEditable }
         for _ in 0 ..< times {
             switch key {
-            case .enter: input.insertText("\n")
+            case .enter:
+                if let field = view as? UITextField {
+                    pressReturn(in: field)
+                } else {
+                    input.insertText("\n")
+                }
             case .backspace: input.deleteBackward()
             case .tab: input.insertText("\t")
             }
@@ -145,6 +150,16 @@ enum ElementActions {
         // The app reacts a moment later (a submit changes the screen, a binding the state)
         spin(changePollSeconds)
         return .typed
+    }
+
+    /// The return key of a one-line field, as the keyboard presses it: the delegate is asked (`textFieldShouldReturn`,
+    /// where a UIKit search screen starts its search and SwiftUI calls `onSubmit`), and unless it says no, the field
+    /// sends `editingDidEndOnExit`. A "\n" inserted into the field reaches neither.
+    private static func pressReturn(in field: UITextField) {
+        let shouldReturn = field.delegate?.textFieldShouldReturn?(field) ?? true
+        if shouldReturn {
+            field.sendActions(for: .editingDidEndOnExit)
+        }
     }
 
     /// Asks the delegate of a field before its text changes, as the keyboard does for every key it types: an app that

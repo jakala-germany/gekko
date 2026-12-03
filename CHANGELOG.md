@@ -19,6 +19,7 @@
 - iOS in-app agent: what XCUITest reads below an element through UIKit's automation elements is now read the same way: the texts and the switch of a SwiftUI row that VoiceOver reads as one element, and all the views of a cell that hands VoiceOver only some of them (a swiped cell of SwipeCellKit offers only its actions, so its texts were missing from the tree)
 - iOS in-app agent: sends the accessibility label and the value of an element apart (`description`, `value`), as the system runner does since 1.6.0, so a client that reads them gets them from both
 - iOS in-app agent: `type` and `typeFocused` ask the delegate of a UIKit field before they insert the text (`textField(_:shouldChangeCharactersIn:replacementString:)`, `textView(_:shouldChangeTextIn:replacementText:)`), as the keyboard does for every key: an app that keeps what was typed there (a search screen) did not see the text, and searched for nothing. A delegate that says no gets nothing inserted
+- iOS in-app agent: `pressKey: enter` in a UIKit text field asks its delegate `textFieldShouldReturn` and then sends `editingDidEndOnExit`, as the return key does. It inserted a "\n", which reaches neither, so a search screen did not search
 
 ## [1.6.0]
 
