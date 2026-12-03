@@ -53,6 +53,9 @@ final class SystemRunnerTests: XCTestCase {
             target.activate()
         }
         #endif
+        #if !os(tvOS)
+        shortenTouchConfirmation()
+        #endif
         let serving = expectation(description: "serve forever")
         let server = HttpCommandServer(port: port, token: token) { [self] command in
             var result: [String: Any] = [:]
@@ -68,6 +71,26 @@ final class SystemRunnerTests: XCTestCase {
         }
         wait(for: [serving], timeout: 60 * 60 * 6)
     }
+
+    #if !os(tvOS)
+    /// After each touch, XCUITest waits until the app reports that it handled it, for up to 5 seconds. Some app processes
+    /// never report it (seen on iOS 27: in some launches of an app every touch took 5.3 s instead of 0.3 s, and the
+    /// snackbar it was meant to reach was gone by then), and an app that does report it does so before the touch has
+    /// finished playing. The wait is cut to half a second through XCUITest's own override; where that is missing the touch
+    /// waits as before.
+    private func shortenTouchConfirmation() {
+        guard let sessionClass = NSClassFromString("XCTRunnerDaemonSession") as? NSObject.Type else { return }
+        let shared = NSSelectorFromString("sharedSession")
+        let setter = NSSelectorFromString("setImplicitEventConfirmationIntervalForCurrentContext:")
+        guard sessionClass.responds(to: shared),
+              let session = sessionClass.perform(shared)?.takeUnretainedValue() as? NSObject,
+              session.responds(to: setter) else { return }
+        typealias SetInterval = @convention(c) (AnyObject, Selector, Double) -> Void
+        unsafeBitCast(session.method(for: setter), to: SetInterval.self)(session, setter, Self.touchConfirmationSeconds)
+    }
+
+    private static let touchConfirmationSeconds = 0.5
+    #endif
 
     private func execute(_ command: [String: Any]) -> [String: Any] {
         guard let type = command["type"] as? String else { return error("Command has no type", ErrorKind.unsupported) }

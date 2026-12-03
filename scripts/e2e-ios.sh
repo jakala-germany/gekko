@@ -23,6 +23,14 @@ xcrun simctl bootstatus "$UDID" -b
 "$GEKKO" run --project examples/sample-tests --platform ios -s "$UDID" --exclude-tags broken,android-only,web-only,location,tv \
   --junit "$OUT/junit.xml" --output "$OUT/results" 2>&1 | tee "$OUT/run.log"
 
+# XCUITest waits after a touch until the app reports that it handled it; the runner cuts that wait to half a second
+xcrun simctl spawn "$UDID" log show --last 30m --style compact --predicate 'process == "testmanagerd"' \
+  > "$OUT/testmanagerd.log" 2>/dev/null || true
+if ! grep -q "implicit confirmation interval 0.5" "$OUT/testmanagerd.log"; then
+  echo "the system runner must cut the confirmation of its touches to 0.5 s (testmanagerd's log does not say so)" >&2
+  exit 1
+fi
+
 # A drag moves the list exactly as far as the finger, a fast swipe flings it, a slow one does not
 ./scripts/check-touches.sh "$OUT/run.log"
 
