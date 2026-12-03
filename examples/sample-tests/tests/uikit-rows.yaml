@@ -1,0 +1,11 @@
+name: A UIKit table row is a cell with its texts, and it can be selected
+tags: [ios-only]
+steps:
+  - say: Open the UIKit screen
+    do: { tap: { id: sample.uikit } }
+  - say: The second line of the row is read
+    do: { assertVisible: { text: "Detail 1" } }
+  - say: Select the first row
+    do: { tap: { text: "Row A" } }
+  - say: The table selected it
+    do: { assertVisible: { id: sample.uikit.result, text: "Result: selected Row A" } }

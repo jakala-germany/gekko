@@ -150,6 +150,260 @@ final class LocationAsker: NSObject, ObservableObject, CLLocationManagerDelegate
     }
 }
 
+/// A UIKit screen with what the in-app agent has to read and touch as XCUITest does: table rows, a button whose
+/// accessibility label is not its title, a search field driven by its delegate, a bar button made from an image, a cell
+/// that hands accessibility only part of what it shows, and an overlay over a button smaller than the one it shows.
+struct UIKitScreen: UIViewControllerRepresentable {
+    let close: () -> Void
+
+    func makeUIViewController(context: Context) -> UINavigationController {
+        return UINavigationController(rootViewController: UIKitViewController(close: close))
+    }
+
+    func updateUIViewController(_ controller: UINavigationController, context: Context) {}
+}
+
+/// A cell that shows a text and a button but hands accessibility only the button, as a cell of SwipeCellKit does once it
+/// is swiped: XCUITest still reads both, through the content view of the cell.
+final class PartialCell: UICollectionViewCell {
+    private let content = UILabel()
+    private let action = UIButton(type: .system)
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        content.text = "Partial content"
+        content.accessibilityIdentifier = "sample.uikit.partial.content"
+        action.setTitle("Partial action", for: .normal)
+        action.accessibilityIdentifier = "sample.uikit.partial.action"
+        let row = UIStackView(arrangedSubviews: [content, action])
+        row.spacing = 16
+        row.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            row.topAnchor.constraint(equalTo: contentView.topAnchor),
+            row.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        return nil
+    }
+
+    override func accessibilityElementCount() -> Int {
+        return 1
+    }
+
+    override func accessibilityElement(at index: Int) -> Any? {
+        return action
+    }
+
+    override func index(ofAccessibilityElement element: Any) -> Int {
+        return (element as AnyObject) === action ? 0 : NSNotFound
+    }
+}
+
+final class UIKitViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate,
+    UICollectionViewDataSource {
+    private let close: () -> Void
+    private let result = UILabel()
+    private let query = UILabel()
+    private let behind = UIButton(type: .system)
+    private let overlay = UIView()
+    private let rows = ["Row A", "Row B"]
+    private var currentQuery = ""
+    private var settingsOpened = 0
+
+    init(close: @escaping () -> Void) {
+        self.close = close
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        return nil
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        title = "UIKit"
+        // A bar button made from an image draws it with a button of its own that nothing listens to
+        let settings = UIBarButtonItem(image: UIImage(systemName: "gearshape"), style: .plain, target: self,
+                                       action: #selector(openSettings))
+        settings.accessibilityLabel = "Settings"
+        settings.accessibilityIdentifier = "sample.uikit.settings"
+        navigationItem.rightBarButtonItem = settings
+        let done = UIBarButtonItem(title: "Close", style: .done, target: self, action: #selector(closeScreen))
+        done.accessibilityIdentifier = "sample.uikit.close"
+        navigationItem.leftBarButtonItem = done
+
+        result.text = "Result: none"
+        result.accessibilityIdentifier = "sample.uikit.result"
+        query.text = "Query: "
+        query.accessibilityIdentifier = "sample.uikit.query"
+
+        // What was typed is only known from the delegate, and return searches, as in a search screen of an app
+        let field = UITextField()
+        field.borderStyle = .roundedRect
+        field.placeholder = "Search"
+        field.autocorrectionType = .no
+        field.autocapitalizationType = .none
+        field.returnKeyType = .search
+        field.delegate = self
+        field.accessibilityIdentifier = "sample.uikit.search"
+
+        let labelled = button("Go", id: "sample.uikit.labelled", action: #selector(go))
+        labelled.accessibilityLabel = "Go further"
+        labelled.accessibilityValue = "3 of 5"
+        let openOverlay = button("Overlay", id: "sample.uikit.overlay.open", action: #selector(showOverlay))
+        let openModal = button("Modal overlay", id: "sample.uikit.modal.open", action: #selector(showModalOverlay))
+        let buttons = UIStackView(arrangedSubviews: [labelled, openOverlay, openModal])
+        buttons.spacing = 16
+
+        behind.setTitle("Behind", for: .normal)
+        behind.accessibilityIdentifier = "sample.uikit.behind"
+        behind.addTarget(self, action: #selector(tapBehind), for: .touchUpInside)
+
+        let table = UITableView(frame: .zero, style: .plain)
+        table.dataSource = self
+        table.delegate = self
+        table.register(UITableViewCell.self, forCellReuseIdentifier: "row")
+        table.accessibilityIdentifier = "sample.uikit.table"
+
+        let layout = UICollectionViewFlowLayout()
+        layout.itemSize = CGSize(width: 320, height: 44)
+        let partial = UICollectionView(frame: .zero, collectionViewLayout: layout)
+        partial.dataSource = self
+        partial.register(PartialCell.self, forCellWithReuseIdentifier: "partial")
+
+        let stack = UIStackView(arrangedSubviews: [field, query, result, buttons, partial, behind, table])
+        stack.axis = .vertical
+        stack.alignment = .leading
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: view.layoutMarginsGuide.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: view.layoutMarginsGuide.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
+            field.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            table.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            table.heightAnchor.constraint(equalToConstant: 132),
+            partial.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            partial.heightAnchor.constraint(equalToConstant: 44),
+        ])
+        buildOverlay()
+    }
+
+    /// Covers the screen like a sheet of the app's own: its close button lies over the smaller button "Behind", which a
+    /// touch there does not reach.
+    private func buildOverlay() {
+        overlay.backgroundColor = .systemBackground
+        overlay.isHidden = true
+        overlay.translatesAutoresizingMaskIntoConstraints = false
+        let shown = UILabel()
+        shown.text = "Overlay shown"
+        shown.accessibilityIdentifier = "sample.uikit.overlay"
+        let closeOverlay = button("Close overlay", id: "sample.uikit.overlay.close", action: #selector(hideOverlay))
+        closeOverlay.backgroundColor = .secondarySystemBackground
+        for view in [shown, closeOverlay] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            overlay.addSubview(view)
+        }
+        view.addSubview(overlay)
+        NSLayoutConstraint.activate([
+            overlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            overlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            overlay.topAnchor.constraint(equalTo: view.topAnchor),
+            overlay.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            closeOverlay.centerXAnchor.constraint(equalTo: behind.centerXAnchor),
+            closeOverlay.centerYAnchor.constraint(equalTo: behind.centerYAnchor),
+            closeOverlay.widthAnchor.constraint(equalToConstant: 240),
+            closeOverlay.heightAnchor.constraint(equalToConstant: 100),
+            shown.leadingAnchor.constraint(equalTo: overlay.layoutMarginsGuide.leadingAnchor),
+            shown.bottomAnchor.constraint(equalTo: closeOverlay.topAnchor, constant: -12),
+        ])
+    }
+
+    private func button(_ title: String, id: String, action: Selector) -> UIButton {
+        let button = UIButton(type: .system)
+        button.setTitle(title, for: .normal)
+        button.accessibilityIdentifier = id
+        button.addTarget(self, action: action, for: .touchUpInside)
+        return button
+    }
+
+    @objc private func openSettings() {
+        settingsOpened += 1
+        result.text = "Result: settings \(settingsOpened)"
+    }
+
+    @objc private func closeScreen() {
+        close()
+    }
+
+    @objc private func go() {
+        result.text = "Result: go"
+    }
+
+    @objc private func tapBehind() {
+        result.text = "Result: behind"
+    }
+
+    @objc private func showOverlay() {
+        overlay.accessibilityViewIsModal = false
+        overlay.isHidden = false
+    }
+
+    @objc private func showModalOverlay() {
+        overlay.accessibilityViewIsModal = true
+        overlay.isHidden = false
+    }
+
+    @objc private func hideOverlay() {
+        overlay.isHidden = true
+        result.text = "Result: overlay closed"
+    }
+
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+        return 1
+    }
+
+    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        return collectionView.dequeueReusableCell(withReuseIdentifier: "partial", for: indexPath)
+    }
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        return rows.count
+    }
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath)
+        var content = cell.defaultContentConfiguration()
+        content.text = rows[indexPath.row]
+        content.secondaryText = "Detail \(indexPath.row + 1)"
+        cell.contentConfiguration = content
+        cell.accessibilityIdentifier = "sample.uikit.row.\(indexPath.row + 1)"
+        return cell
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        result.text = "Result: selected \(rows[indexPath.row])"
+    }
+
+    func textField(_ field: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool {
+        currentQuery = ((field.text ?? "") as NSString).replacingCharacters(in: range, with: string)
+        query.text = "Query: \(currentQuery)"
+        return true
+    }
+
+    func textFieldShouldReturn(_ field: UITextField) -> Bool {
+        result.text = "Result: searched \(currentQuery)"
+        field.resignFirstResponder()
+        return false
+    }
+}
+
 struct ContentView: View {
     @StateObject private var location = LocationAsker()
     @State private var name = ""
@@ -162,6 +416,7 @@ struct ContentView: View {
     /// How far the list is scrolled, in points: the end-to-end tests compare what a drag and a swipe moved
     @State private var scrolled = 0
     @State private var controlsShown = false
+    @State private var uikitShown = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -194,6 +449,9 @@ struct ContentView: View {
                     .accessibilityIdentifier("sample.permission")
                 Text("Location: \(location.status)")
                     .accessibilityIdentifier("sample.permission.result")
+                // A screen of UIKit views, which the agent reads differently from SwiftUI's
+                Button("UIKit") { uikitShown = true }
+                    .accessibilityIdentifier("sample.uikit")
             }
             Text("Gesture target")
                 .padding(8)
@@ -244,6 +502,7 @@ struct ContentView: View {
         }
         .padding()
         .sheet(isPresented: $controlsShown) { ControlsView() }
+        .sheet(isPresented: $uikitShown) { UIKitScreen { uikitShown = false } }
         // The first request is made while the app starts, so the tests can mock what an app asks for at startup
         .task { startup = await load("startup") }
     }

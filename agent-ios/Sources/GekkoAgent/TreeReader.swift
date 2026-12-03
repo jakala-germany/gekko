@@ -107,13 +107,17 @@ enum TreeReader {
         let secure = isSecureInput(object) || secureFrames.contains { Self.covers($0, area) }
         // Same for the focus: the node on top of the focused UITextField has it as well
         let focused = (focus != nil && object === focus) || focusedFrame.map { Self.coversFocus($0, area) } == true
+        // A row of a table (iOS 18 and later) is an element of UIKit's own that speaks for the cell, with one text below
+        // it that joins the cell's texts. XCUITest reads the cell's own texts and images below the row: so does the tree
+        let cell = rowCell(of: object, in: parent)
+        let ownActions = actions(of: object)
         let element = Element(
             object: object,
             id: identifier(of: object),
             text: secure ? nil : text(of: object),
-            role: role(of: object, parent: parent),
+            role: cell != nil ? "Cell" : role(of: object, parent: parent),
             frame: area,
-            actions: actions(of: object),
+            actions: cell != nil && !ownActions.contains("click") ? ["click"] + ownActions : ownActions,
             enabled: !object.accessibilityTraits.contains(.notEnabled) && ((object as? UIControl)?.isEnabled ?? true),
             checked: checked(of: object),
             selected: selected(of: object, parent: parent),
@@ -122,8 +126,9 @@ enum TreeReader {
             focused: focused
         )
         element.parent = parent
-        let nextVisited = visited.union([identity])
-        element.children = accessibleChildren(of: object)
+        let nextVisited = visited.union([identity] + (cell.map { [ObjectIdentifier($0)] } ?? []))
+        // The cell hands out the same joined text again: its views are what XCUITest reads
+        element.children = (cell?.subviews ?? accessibleChildren(of: object))
             .compactMap { build($0, parent: element, visited: nextVisited, secureFrames: secureFrames, focus: focus, focusedFrame: focusedFrame) }
             .flatMap { child -> [Element] in
                 guard repeats(child, parent: element) else { return [child] }
@@ -227,6 +232,25 @@ enum TreeReader {
         if let indicator = object as? UIActivityIndicatorView { return indicator.isAnimating }
         if let progress = object as? UIProgressView { return progress.progress < 1 }
         return object.accessibilityTraits.contains(.updatesFrequently)
+    }
+
+    /// The visible cell a row element of a table or collection view speaks for: the cell at the element's place. Nil for
+    /// anything else, a cell itself included.
+    private static func rowCell(of object: NSObject, in parent: Element?) -> UIView? {
+        guard !(object is UIView) else { return nil }
+        let visible: [UIView]
+        switch parent?.object {
+        case let table as UITableView: visible = table.visibleCells
+        case let collection as UICollectionView: visible = collection.visibleCells
+        default: return nil
+        }
+        let place = object.accessibilityFrame
+        guard !place.isEmpty else { return nil }
+        return visible.first { cell in
+            guard let frame = screenFrame(of: cell) else { return false }
+            return abs(frame.minX - place.minX) < 1 && abs(frame.minY - place.minY) < 1
+                && abs(frame.width - place.width) < 1 && abs(frame.height - place.height) < 1
+        }
     }
 
     private static func accessibleChildren(of object: NSObject) -> [NSObject] {

@@ -56,6 +56,14 @@ python3 -I scripts/check-roles.py "$OUT/controls-agent.json" "$OUT/controls-runn
   "sample.controls.switch?=Switch"
 "$GEKKO" tap --id sample.controls.done "${DEVICE[@]}"
 
+# A screen of UIKit views. The agent reads a table row as a cell, as the system runner does
+"$GEKKO" tap --id sample.uikit "${DEVICE[@]}"
+"$GEKKO" assert --id sample.uikit.result --text "Result: none" "${DEVICE[@]}"
+read_trees uikit
+python3 -I scripts/check-roles.py "$OUT/uikit-agent.json" "$OUT/uikit-runner.json" \
+  sample.uikit.row.1=Cell sample.uikit.labelled=Button sample.uikit.search=TextField
+"$GEKKO" tap --id sample.uikit.close "${DEVICE[@]}"
+
 # A permission prompt covers the app, which stays active below it, so its agent cannot see the prompt: gekko asks the
 # system runner, reads the prompt, does not tap through it to the app, and a plain tap answers it. A prompt that stays up
 # (a check below failed) blocks the next run, so it is answered whatever happens.
