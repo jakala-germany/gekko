@@ -12,7 +12,8 @@ final class Element {
     let actions: [String]
     let enabled: Bool
     let checked: Bool?
-    let selected: Bool?
+    /// Not a constant: a button learns that it can be selected from its siblings (see `TreeReader.markChoices`).
+    var selected: Bool?
     let secure: Bool
     let busy: Bool
     /// The element has the input focus: what a keyboard types into.

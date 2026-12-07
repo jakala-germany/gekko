@@ -65,24 +65,32 @@ python3 -I scripts/check-roles.py "$OUT/controls-agent.json" "$OUT/controls-runn
 "$GEKKO" tap --id sample.controls.done "${DEVICE[@]}"
 
 # A screen of UIKit views. The agent reads a table row as a cell, as the system runner does, and sends the accessibility
-# label and value of a button that shows another title. A tap on a bar button acts once. A touch at a point (tapAt, which
+# label and value of a button that shows another title. Both say which row and which of two plain buttons that keep
+# their choice in their accessibility value is selected, and that the others are not. A tap on a bar button acts once. A touch at a point (tapAt, which
 # clients other than the CLI send) reaches what a finger there would: the action of a bar button made from an image,
 # which draws it with a button nothing listens to, and the button of an overlay rather than the smaller button below it
 "$GEKKO" tap --id sample.uikit "${DEVICE[@]}"
 "$GEKKO" assert --id sample.uikit.result --text "Result: none" "${DEVICE[@]}"
 read_trees uikit
 python3 -I scripts/check-roles.py "$OUT/uikit-agent.json" "$OUT/uikit-runner.json" \
-  sample.uikit.row.1=Cell sample.uikit.labelled=Button sample.uikit.search=TextField
+  sample.uikit.row.1=Cell sample.uikit.labelled=Button sample.uikit.search=TextField sample.uikit.searchbar=SearchField
 expect_field() {
-  local got
-  got="$(python3 -I scripts/node-of.py "$OUT/uikit-agent.json" "$1" "$2")"
-  if [ "$got" != "$3" ]; then
-    echo "the agent must give $1 the $2 \"$3\", got \"$got\" (see $OUT/uikit-agent.json)" >&2
-    exit 1
-  fi
+  local got reader
+  for reader in ${4:-agent}; do
+    got="$(python3 -I scripts/node-of.py "$OUT/uikit-$reader.json" "$1" "$2")"
+    if [ "$got" != "$3" ]; then
+      echo "the $reader must give $1 the $2 \"$3\", got \"$got\" (see $OUT/uikit-$reader.json)" >&2
+      exit 1
+    fi
+  done
 }
 expect_field sample.uikit.labelled description "Go further"
 expect_field sample.uikit.labelled value "3 of 5"
+expect_field sample.uikit.row.1 selected false "agent runner"
+expect_field sample.uikit.day selected true "agent runner"
+expect_field sample.uikit.week selected false "agent runner"
+expect_field sample.uikit.week value Off "agent runner"
+expect_field sample.uikit.labelled selected "" "agent runner"
 "$GEKKO" tap --id sample.uikit.settings "${DEVICE[@]}"
 "$GEKKO" assert --id sample.uikit.result --text "Result: settings 1" "${DEVICE[@]}"
 tap_at() {

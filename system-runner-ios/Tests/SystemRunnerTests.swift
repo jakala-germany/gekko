@@ -243,13 +243,14 @@ final class SystemRunnerTests: XCTestCase {
     }
     #endif
 
-    private func candidates(_ snapshot: XCUIElementSnapshot, ancestors: [String] = [], inSelectionGroup: Bool = false, scrollFrame: CGRect? = nil) -> [Candidate] {
+    private func candidates(_ snapshot: XCUIElementSnapshot, ancestors: [String] = [], inSelectionGroup: Bool = false, inChoice: Bool = false, scrollFrame: CGRect? = nil) -> [Candidate] {
         let scrolls = [.scrollView, .table, .collectionView, .webView].contains(snapshot.elementType)
         let area = scrolls ? snapshot.frame : scrollFrame
-        let node = Candidate(snapshot: snapshot, ancestors: ancestors, inSelectionGroup: inSelectionGroup, scrollFrame: area)
+        let node = Candidate(snapshot: snapshot, ancestors: ancestors, inSelectionGroup: inSelectionGroup || inChoice, scrollFrame: area)
         let below = snapshot.identifier.isEmpty ? ancestors : ancestors + [snapshot.identifier]
         let group = inSelectionGroup || [.tabBar, .segmentedControl].contains(snapshot.elementType)
-        return [node] + snapshot.children.flatMap { candidates($0, ancestors: below, inSelectionGroup: group, scrollFrame: area) }
+        let choice = Self.holdsChoice(snapshot)
+        return [node] + snapshot.children.flatMap { candidates($0, ancestors: below, inSelectionGroup: group, inChoice: choice, scrollFrame: area) }
     }
 
     /// Looks for the element (matching, enabled, on screen, in document order) until it shows up or the time is over.
@@ -539,15 +540,19 @@ final class SystemRunnerTests: XCTestCase {
         return node(from: snapshot, inSelectionGroup: false)
     }
 
-    private func node(from snapshot: XCUIElementSnapshot, inSelectionGroup: Bool) -> [String: Any] {
+    /// `inChoice`: a sibling of the element is a selected button (see `holdsChoice`); unlike a group, it does not reach
+    /// further down.
+    private func node(from snapshot: XCUIElementSnapshot, inSelectionGroup: Bool, inChoice: Bool = false) -> [String: Any] {
         let secure = snapshot.elementType == .secureTextField
+        let group = inSelectionGroup || [.tabBar, .segmentedControl].contains(snapshot.elementType)
+        let choice = Self.holdsChoice(snapshot)
         var json: [String: Any] = [
             "role": roleName(snapshot.elementType),
             "enabled": snapshot.isEnabled,
             "secure": secure,
             "actions": Self.actions(for: snapshot),
             "bounds": bounds(snapshot.frame),
-            "children": snapshot.children.map { node(from: $0, inSelectionGroup: inSelectionGroup || [.tabBar, .segmentedControl].contains(snapshot.elementType)) },
+            "children": snapshot.children.map { node(from: $0, inSelectionGroup: group, inChoice: choice) },
         ]
         if !snapshot.identifier.isEmpty { json["id"] = snapshot.identifier }
         // A password field's value is never sent
@@ -560,7 +565,7 @@ final class SystemRunnerTests: XCTestCase {
             if !value.isEmpty { json["value"] = value }
         }
         if let checked = Self.checked(snapshot) { json["checked"] = checked }
-        if let selected = Self.selected(snapshot, inSelectionGroup: inSelectionGroup) { json["selected"] = selected }
+        if let selected = Self.selected(snapshot, inSelectionGroup: inSelectionGroup || inChoice) { json["selected"] = selected }
         // The element the remote moved the focus to; on iOS a query for the focus is slow, so the tree leaves it out
         #if os(tvOS)
         if snapshot.hasFocus { json["focused"] = true }
@@ -688,6 +693,12 @@ final class SystemRunnerTests: XCTestCase {
         if let number = snapshot.value as? NSNumber { return number.boolValue }
         let value = (snapshot.value as? String)?.lowercased()
         return value == "1" || value == "on" || value == "true"
+    }
+
+    /// A button below the element is selected: its buttons are a choice made of plain buttons (a custom segmented
+    /// switch), which marks the chosen one only, and the others can be selected too.
+    private static func holdsChoice(_ snapshot: XCUIElementSnapshot) -> Bool {
+        return snapshot.children.contains { $0.elementType == .button && $0.isSelected }
     }
 
     /// State of a tab, segment or cell; nil for everything that cannot be selected.

@@ -214,12 +214,18 @@ class WebBridge(
                 "differently (for example $name-2).",
         )
 
+    /** A `hello` through here asks a bridge that runs for its state, so a refused connection is tried again. */
     override suspend fun call(operation: String, fields: JsonObject): JsonObject {
+        return request(operation, fields, probe = false)
+    }
+
+    private suspend fun request(operation: String, fields: JsonObject, probe: Boolean): JsonObject {
         val body = buildJsonObject {
             put("op", JsonPrimitive(operation))
             fields.forEach { (key, value) -> put(key, value) }
         }
-        val reply = peer.send(body.toString().encodeToByteArray(), operation == "hello", HELLO_BODY) { isStale(it) }
+        val bytes = body.toString().encodeToByteArray()
+        val reply = peer.send(bytes, hello = operation == "hello", HELLO_BODY, probe = probe) { isStale(it) }
         val answer = json.parseToJsonElement(reply.body.decodeToString()).jsonObject
         if (answer["ok"]?.jsonPrimitive?.boolean != true) {
             throw WebBridgeException(
@@ -247,7 +253,7 @@ class WebBridge(
      */
     private suspend fun hello(): JsonObject? {
         return try {
-            withTimeoutOrNull(HELLO_TIMEOUT_MS) { call("hello") }
+            withTimeoutOrNull(HELLO_TIMEOUT_MS) { request("hello", JsonObject(emptyMap()), probe = true) }
         } catch (error: UntrustedServerException) {
             throw error
         } catch (error: Exception) {

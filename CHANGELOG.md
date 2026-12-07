@@ -14,6 +14,15 @@
 - `setLocation` ends the simulated position when the test ends on iOS simulators too (it used to stay set)
 - A system runner that does not start now shows the tail of its log in the error
 
+**Fixed**
+
+- iOS in-app agent and system runner: a button next to a selected button is `selected: false`, as a tab or a segment that is not selected ([#61](https://github.com/jakala-germany/gekko/issues/61)). A choice made of plain buttons (a custom segmented switch) marks only the chosen one with the selected trait, so the others had no `selected` at all, and a selector `selected: false` found none of them
+- iOS in-app agent: a row of a UIKit table is `selected` as its cell is (`false` when it is not), as the system runner reads it. It had no `selected`
+- iOS in-app agent: `typeFocused` and `pressKey` find the text field that has the focus also when the view that UIKit made first responder lies deeper in the field than right below it, as in the field of a search bar, and pass over a search bar, which says it is first responder while its field is (before iOS 26 the field sits inside of it). They failed with "The focused element does not take text"
+- iOS in-app agent: a tap on a text field asks it again for the focus when it refuses it or gives it up right away, as the field of a search controller does while the screen it is on still comes up. The tap succeeded and nothing had the focus. The iOS sample app gets a search controller, two buttons that keep their choice in their accessibility value and table rows with a disclosure indicator for the end-to-end tests, with the search bar below the title on every iOS
+- Web: a test no longer fails at its start with "Failed to connect to 127.0.0.1:<port>" when the port of the web bridge refuses a connection for a moment (seen on Windows). The request that asks the running bridge for its state at the start of a test is sent again a few times, as every other request already was
+- A first request to an agent or a system runner that opens its session is sent again a few times when the port refuses the connection for a moment, as every later request already was. A check whether one runs at all still answers at once
+
 ## [1.7.0]
 
 [1.7.0]: https://github.com/jakala-germany/gekko/compare/1.6.0...1.7.0

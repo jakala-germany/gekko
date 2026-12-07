@@ -57,17 +57,29 @@ enum TreeReader {
     #endif
 
     /// The view that has the input focus, from the topmost window down: what a keyboard types into. A text field is
-    /// edited through a field editor (a scroll view) inside of it; the field is what a person calls focused.
+    /// edited through a field editor (a scroll view) inside of it, which need not sit right in the field (the field of a
+    /// search bar); the field is what a person calls focused. A search bar says it is first responder while its field
+    /// is: it is passed over, and the field inside of it (before iOS 26) or in the navigation bar (since) is found.
     static func focusedView() -> UIView? {
         func find(_ view: UIView) -> UIView? {
-            if view.isFirstResponder { return view }
+            if view.isFirstResponder && !(view is UISearchBar) { return view }
             for subview in view.subviews {
                 if let found = find(subview) { return found }
             }
             return nil
         }
         for window in windows().reversed() {
-            if let found = find(window) { return found.superview as? UITextField ?? found }
+            if let found = find(window) { return textField(around: found) ?? found }
+        }
+        return nil
+    }
+
+    /// The text field a view belongs to: the view itself or the nearest of its ancestors that is one.
+    private static func textField(around view: UIView) -> UITextField? {
+        var current: UIView? = view
+        while let candidate = current {
+            if let field = candidate as? UITextField { return field }
+            current = candidate.superview
         }
         return nil
     }
@@ -124,7 +136,8 @@ enum TreeReader {
             actions: cell != nil && !ownActions.contains("click") ? ["click"] + ownActions : ownActions,
             enabled: !object.accessibilityTraits.contains(.notEnabled) && ((object as? UIControl)?.isEnabled ?? true),
             checked: checked(of: object),
-            selected: selected(of: object, parent: parent),
+            // A row is selected when its cell is, as XCUITest reads it
+            selected: selected(of: cell ?? object, parent: parent),
             secure: secure,
             busy: isBusy(object),
             focused: focused
@@ -139,6 +152,7 @@ enum TreeReader {
                 child.children.forEach { $0.parent = element }
                 return child.children
             }
+        markChoices(element.children)
         // A collection view hands out its cells (as subviews and as accessibility elements) in the order it reuses
         // them, not in the order they are on screen, and so does the scroll view of a section of it that scrolls on
         // its own (sideways); VoiceOver and XCUITest read them in reading order
@@ -229,6 +243,15 @@ enum TreeReader {
             container = container?.parent
         }
         return nil
+    }
+
+    /// A button next to a selected one can be selected too: a choice made of plain buttons (a custom segmented switch)
+    /// marks the chosen one only. The others are not selected, as the system runner reads them.
+    private static func markChoices(_ siblings: [Element]) {
+        guard siblings.contains(where: { $0.role == "Button" && $0.selected == true }) else { return }
+        for sibling in siblings where sibling.role == "Button" && sibling.selected == nil {
+            sibling.selected = false
+        }
     }
 
     /// Progress indicators and anything that announces frequent updates: the screen is still working.

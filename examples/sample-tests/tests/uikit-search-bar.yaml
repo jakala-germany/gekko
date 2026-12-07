@@ -1,0 +1,15 @@
+name: The search bar of a UIKit search controller takes what is typed at the focus and searches on return
+tags: [ios-only, keys]
+steps:
+  - say: Open the UIKit screen
+    do: { tap: { id: sample.uikit } }
+  - say: Put the focus into the search bar by tapping it
+    do: { tap: { id: sample.uikit.searchbar } }
+  - say: Type at the cursor, without naming the field
+    do: { typeFocused: { value: probe } }
+  - say: The search bar holds the text
+    do: { assertVisible: { id: sample.uikit.searchbar, text: probe } }
+  - say: Search with return
+    do: { pressKey: enter }
+  - say: The delegate of the search bar searched for what was typed
+    do: { assertVisible: { id: sample.uikit.result, text: "Result: bar searched probe" } }

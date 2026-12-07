@@ -1,0 +1,17 @@
+name: Two plain UIKit buttons that keep their choice in the accessibility value say which one is selected
+tags: [ios-only]
+steps:
+  - say: Open the UIKit screen
+    do: { tap: { id: sample.uikit } }
+  - say: Day is chosen at the start, Week is not
+    do: { assertVisible: { id: sample.uikit.day, selected: true } }
+  - say: Week can be selected but is not
+    do: { assertVisible: { id: sample.uikit.week, selected: false } }
+  - say: Choose Week
+    do: { tap: { id: sample.uikit.week } }
+  - say: The screen took the choice
+    do: { assertVisible: { id: sample.uikit.result, text: "Result: chose Week" } }
+  - say: Week is selected now
+    do: { assertVisible: { id: sample.uikit.week, selected: true } }
+  - say: Day is not
+    do: { assertVisible: { id: sample.uikit.day, selected: false } }

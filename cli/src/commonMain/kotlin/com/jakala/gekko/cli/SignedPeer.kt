@@ -93,12 +93,22 @@ internal class SignedPeer(
      * other request is sent in the session that a hello of this peer opened, which [helloBody] does first when there is
      * none. [isStale] tells that the server refused a request because it was restarted since: the request has not run
      * then, so it is sent once more in the new session.
+     *
+     * [probe] says that the request finds out whether the server runs at all: a refused connection is the answer then,
+     * and it is not sent again. A hello is a probe unless the caller knows that the server runs and only asks it for
+     * its state (the web bridge, between two tests).
      */
-    suspend fun send(body: ByteArray, hello: Boolean, helloBody: ByteArray, isStale: (Reply) -> Boolean): Reply {
+    suspend fun send(
+        body: ByteArray,
+        hello: Boolean,
+        helloBody: ByteArray,
+        probe: Boolean = hello,
+        isStale: (Reply) -> Boolean,
+    ): Reply {
         if (hello) {
-            return open(body)
+            return open(body, probe)
         }
-        val first = postInSession(body, session ?: open(helloBody).session)
+        val first = postInSession(body, session ?: open(helloBody, probe = false).session)
         if (!isStale(first)) {
             return first
         }
@@ -107,17 +117,28 @@ internal class SignedPeer(
         return postInSession(body, first.session)
     }
 
-    /**
-     * Sends a request of a session that the server has answered in before. When the connection cannot be made (its port
-     * refused it for a moment: seen on Windows, where the next request got through) nothing of the request was sent, so
-     * it is sent again a few times instead of failing the step; any other failure may have run it and is not repeated.
-     * A request that opens a session is not sent again: it is how a server that is not running is found out.
-     */
+    /** Sends a request of a session that the server has answered in before; see [againWhenRefused]. */
     private suspend fun postInSession(body: ByteArray, session: String): Reply {
+        return againWhenRefused { post(body, session) }
+    }
+
+    /** Opens a session; a hello that is a [probe] is sent once, any other one like a request of a session. */
+    private suspend fun open(helloBody: ByteArray, probe: Boolean): Reply {
+        val reply = if (probe) post(helloBody, "") else againWhenRefused { post(helloBody, "") }
+        session = reply.session
+        return reply
+    }
+
+    /**
+     * When the connection cannot be made (its port refused it for a moment: seen on Windows, where the next request got
+     * through) nothing of the request was sent, so it is sent again a few times instead of failing the step; any other
+     * failure may have run it and is not repeated.
+     */
+    private suspend fun againWhenRefused(request: suspend () -> Reply): Reply {
         var wait = CONNECT_RETRY_MS
         repeat(CONNECT_RETRIES) {
             try {
-                return post(body, session)
+                return request()
             } catch (error: Exception) {
                 if (!isConnectFailure(error)) {
                     throw error
@@ -126,13 +147,7 @@ internal class SignedPeer(
             delay(wait)
             wait *= 2
         }
-        return post(body, session)
-    }
-
-    private suspend fun open(helloBody: ByteArray): Reply {
-        val reply = post(helloBody, "")
-        session = reply.session
-        return reply
+        return request()
     }
 
     private suspend fun post(body: ByteArray, session: String): Reply {
