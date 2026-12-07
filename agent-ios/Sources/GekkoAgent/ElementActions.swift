@@ -24,7 +24,7 @@ enum ElementActions {
             control.sendActions(for: .valueChanged)
             return .handled
         }
-        if let input = textInput(for: element), input.isFirstResponder || input.becomeFirstResponder() {
+        if let input = textInput(for: element), focus(input) {
             return .handled
         }
         if let control = object as? UIControl, control.isEnabled, listens(control) {
@@ -94,6 +94,17 @@ enum ElementActions {
         var events: UIControl.Event = []
         control.enumerateEventHandlers { _, _, event, _ in events.formUnion(event) }
         return events
+    }
+
+    /// Gives the field the focus and sees that it keeps it. A field of a search controller refuses the focus while the
+    /// screen it is on still comes up (a sheet), and can lose it again a moment after it took it: it is asked again.
+    private static func focus(_ input: UIView) -> Bool {
+        for _ in 0 ..< focusAttempts {
+            let took = input.isFirstResponder || input.becomeFirstResponder()
+            spin(retrySeconds)
+            if took && input.isFirstResponder { return true }
+        }
+        return false
     }
 
     private static func textInput(for element: Element) -> UIView? {
@@ -281,6 +292,7 @@ enum ElementActions {
     private static let settleSeconds = 0.9
     private static let retrySeconds = 0.2
     private static let typeAttempts = 3
+    private static let focusAttempts = 5
     private static let changeSeconds = 1.0
     private static let changePollSeconds = 0.05
 

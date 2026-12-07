@@ -152,7 +152,8 @@ final class LocationAsker: NSObject, ObservableObject, CLLocationManagerDelegate
 
 /// A UIKit screen with what the in-app agent has to read and touch as XCUITest does: table rows, a button whose
 /// accessibility label is not its title, a search field driven by its delegate, a bar button made from an image, a cell
-/// that hands accessibility only part of what it shows, and an overlay over a button smaller than the one it shows.
+/// that hands accessibility only part of what it shows, an overlay over a button smaller than the one it shows, the search
+/// bar of a search controller and two buttons that keep their choice in their accessibility value.
 struct UIKitScreen: UIViewControllerRepresentable {
     let close: () -> Void
 
@@ -204,13 +205,15 @@ final class PartialCell: UICollectionViewCell {
 }
 
 final class UIKitViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate,
-    UICollectionViewDataSource {
+    UICollectionViewDataSource, UISearchBarDelegate {
     private let close: () -> Void
     private let result = UILabel()
     private let query = UILabel()
     private let behind = UIButton(type: .system)
     private let overlay = UIView()
     private let rows = ["Row A", "Row B"]
+    private let day = UIButton(type: .system)
+    private let week = UIButton(type: .system)
     private var currentQuery = ""
     private var settingsOpened = 0
 
@@ -237,6 +240,27 @@ final class UIKitViewController: UIViewController, UITableViewDataSource, UITabl
         done.accessibilityIdentifier = "sample.uikit.close"
         navigationItem.leftBarButtonItem = done
 
+        // The search bar of a search controller: its field is edited through views of its own, and the search button of
+        // the keyboard reaches the bar's delegate. It stays put, with the bar, while it is searched
+        let search = UISearchController(searchResultsController: nil)
+        search.obscuresBackgroundDuringPresentation = false
+        search.hidesNavigationBarDuringPresentation = false
+        search.searchBar.delegate = self
+        search.searchBar.autocorrectionType = .no
+        search.searchBar.autocapitalizationType = .none
+        search.searchBar.searchTextField.accessibilityIdentifier = "sample.uikit.searchbar"
+        navigationItem.searchController = search
+        navigationItem.hidesSearchBarWhenScrolling = false
+        // Below the title on every iOS: since iOS 26 an iPhone puts it into a toolbar at the bottom instead
+        if #available(iOS 16.0, *) {
+            navigationItem.preferredSearchBarPlacement = .stacked
+        }
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            navigationItem.searchBarPlacementAllowsToolbarIntegration = false
+        }
+        #endif
+
         result.text = "Result: none"
         result.accessibilityIdentifier = "sample.uikit.result"
         query.text = "Query: "
@@ -260,6 +284,16 @@ final class UIKitViewController: UIViewController, UITableViewDataSource, UITabl
         let buttons = UIStackView(arrangedSubviews: [labelled, openOverlay, openModal])
         buttons.spacing = 16
 
+        // A choice of two made of plain buttons, as a custom segmented switch: only the value and the trait tell which
+        for (choice, title, id) in [(day, "Day", "sample.uikit.day"), (week, "Week", "sample.uikit.week")] {
+            choice.setTitle(title, for: .normal)
+            choice.accessibilityIdentifier = id
+            choice.addTarget(self, action: #selector(choose(_:)), for: .touchUpInside)
+        }
+        let choices = UIStackView(arrangedSubviews: [day, week])
+        choices.spacing = 16
+        showChoice(day)
+
         behind.setTitle("Behind", for: .normal)
         behind.accessibilityIdentifier = "sample.uikit.behind"
         behind.addTarget(self, action: #selector(tapBehind), for: .touchUpInside)
@@ -276,7 +310,7 @@ final class UIKitViewController: UIViewController, UITableViewDataSource, UITabl
         partial.dataSource = self
         partial.register(PartialCell.self, forCellWithReuseIdentifier: "partial")
 
-        let stack = UIStackView(arrangedSubviews: [field, query, result, buttons, partial, behind, table])
+        let stack = UIStackView(arrangedSubviews: [field, query, result, buttons, choices, partial, behind, table])
         stack.axis = .vertical
         stack.alignment = .leading
         stack.spacing = 12
@@ -350,6 +384,19 @@ final class UIKitViewController: UIViewController, UITableViewDataSource, UITabl
         result.text = "Result: behind"
     }
 
+    @objc private func choose(_ choice: UIButton) {
+        showChoice(choice)
+        result.text = "Result: chose \(choice.currentTitle ?? "")"
+    }
+
+    private func showChoice(_ chosen: UIButton) {
+        for choice in [day, week] {
+            let isOn = choice === chosen
+            choice.accessibilityValue = isOn ? "On" : "Off"
+            choice.accessibilityTraits = isOn ? [.button, .selected] : [.button]
+        }
+    }
+
     @objc private func showOverlay() {
         overlay.accessibilityViewIsModal = false
         overlay.isHidden = false
@@ -383,6 +430,7 @@ final class UIKitViewController: UIViewController, UITableViewDataSource, UITabl
         content.text = rows[indexPath.row]
         content.secondaryText = "Detail \(indexPath.row + 1)"
         cell.contentConfiguration = content
+        cell.accessoryType = .disclosureIndicator
         cell.accessibilityIdentifier = "sample.uikit.row.\(indexPath.row + 1)"
         return cell
     }
@@ -401,6 +449,11 @@ final class UIKitViewController: UIViewController, UITableViewDataSource, UITabl
         result.text = "Result: searched \(currentQuery)"
         field.resignFirstResponder()
         return false
+    }
+
+    func searchBarSearchButtonClicked(_ searchBar: UISearchBar) {
+        result.text = "Result: bar searched \(searchBar.text ?? "")"
+        searchBar.resignFirstResponder()
     }
 }
 

@@ -8,6 +8,8 @@ import com.jakala.gekko.transport.ServerAuth
 import com.jakala.gekko.transport.TcpListener
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
 import java.io.IOException
 import java.net.BindException
 import java.net.ConnectException
@@ -209,6 +211,69 @@ class SignedClientTest {
 
             restart.join()
             assertEquals(listOf<Command>(Command.Foreground), executed)
+        }
+    }
+
+    /** The peer of the CLI on [port], as the web bridge uses it: it sends requests that are already encoded. */
+    private fun peer(port: Int): SignedPeer {
+        val http = HttpClient(CIO)
+        cleanup += { http.close() }
+        return SignedPeer(http, port, ClientAuth(key, port.toString()), "test server", "")
+    }
+
+    /** Stops [server] and starts it again on its port a moment later, on another thread; join the thread. */
+    private fun restartLater(server: Real, executed: MutableList<Command>): Thread {
+        stop(server)
+        return thread {
+            Thread.sleep(RESTART_AFTER_MS)
+            realServer(port = server.port, executed = executed)
+        }
+    }
+
+    @Test
+    fun opensTheSessionOfARequestAgainWhenTheConnectionIsRefusedForAMoment() {
+        runBlocking {
+            val first = realServer()
+            val executed = CopyOnWriteArrayList<Command>()
+            val restart = restartLater(first, executed)
+
+            // A new client has no session yet: the hello it sends first is part of the request
+            assertEquals(Response.Ok, client(first.port).send(Command.Tree))
+
+            restart.join()
+            assertEquals(listOf(Command.Hello, Command.Tree), executed)
+        }
+    }
+
+    @Test
+    fun sendsAHelloThatIsNoProbeAgainWhenTheConnectionIsRefusedForAMoment() {
+        runBlocking {
+            val first = realServer()
+            val executed = CopyOnWriteArrayList<Command>()
+            val restart = restartLater(first, executed)
+            val hello = helloBody.encodeToByteArray()
+
+            // The web bridge asks a bridge it knows to run for its state with a hello
+            val reply = peer(first.port).send(hello, hello = true, hello, probe = false) { false }
+
+            restart.join()
+            assertEquals(200, reply.status)
+            assertEquals(listOf<Command>(Command.Hello), executed)
+        }
+    }
+
+    @Test
+    fun aHelloThatIsAProbeFindsOutAtOnceThatTheServerIsNotRunning() {
+        runBlocking {
+            val gone = realServer()
+            stop(gone)
+            val hello = helloBody.encodeToByteArray()
+
+            val started = System.nanoTime()
+            val failure = assertFailsWith<Exception> { peer(gone.port).send(hello, hello = true, hello) { false } }
+
+            assertTrue(isConnectFailure(failure), "a connect failure was expected, got $failure")
+            assertTrue(System.nanoTime() - started < REFUSAL_BUDGET_NANOS)
         }
     }
 
