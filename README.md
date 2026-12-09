@@ -35,21 +35,21 @@ From zero to a first passing test on an Android app. You need `adb` and a runnin
 1. **Install the CLI** (macOS arm64, Linux x64 or Windows x64) and put `~/.local/bin` on your `PATH`:
 
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/jakala-germany/gekko/1.7.0/scripts/install.sh | bash -s -- 1.7.0
+   curl -fsSL https://raw.githubusercontent.com/jakala-germany/gekko/1.8.0/scripts/install.sh | bash -s -- 1.8.0
    gekko --version
    ```
 
    On Windows run this in PowerShell instead; it installs to `%USERPROFILE%\.gekko\bin` and adds that folder to your `PATH`, so open a new terminal afterwards. In Git Bash the `curl ... | bash` command above works too and hands over to `install.ps1`:
 
    ```powershell
-   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/jakala-germany/gekko/1.7.0/scripts/install.ps1))) -Version 1.7.0
+   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/jakala-germany/gekko/1.8.0/scripts/install.ps1))) -Version 1.8.0
    gekko --version
    ```
 
 2. **Add the agent to the debug build.** In the app module (`mavenCentral()` must be in the `pluginManagement` and `dependencyResolutionManagement` repositories of `settings.gradle.kts`):
 
    ```kotlin
-   plugins { id("io.github.jakala-germany.gekko") version "1.7.0" }
+   plugins { id("io.github.jakala-germany.gekko") version "1.8.0" }
    gekko { variants.set(listOf("debug")) }
    ```
 
@@ -240,9 +240,9 @@ An iPhone on a USB cable works with `-s <UDID>`, `--devices` and `gekko devices`
 [`jakala-germany/setup-gekko-cli-action`](https://github.com/jakala-germany/setup-gekko-cli-action) (its tag is the gekko version) installs the CLI and the runners from the release, puts `gekko` on the `PATH` and removes everything when the job is done. Pin it to the commit of its tag:
 
 ```yaml
-- uses: jakala-germany/setup-gekko-cli-action@32d68143b95008cb3f282d54ef891e97ec76b5c9 # 1.7.0
+- uses: jakala-germany/setup-gekko-cli-action@3a79ffcb63552848e0fd34c3171b1da50aff8327 # 1.8.0
   with:
-    version: 1.7.0
+    version: 1.8.0
     ios: true                                                   # also the iOS runner and agent (macOS runners)
                                                                 # web needs only Node.js, see the CLI reference
 - run: gekko run --tags smoke
