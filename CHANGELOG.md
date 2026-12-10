@@ -12,6 +12,10 @@
 
 - Upcoming changes go here
 
+**Fixed**
+
+- iOS and tvOS in-app agents and system runners of a release answer `hello` with the version of the release ([#67](https://github.com/jakala-germany/gekko/issues/67)); the agent framework also carries its numeric part as `CFBundleShortVersionString` and `CFBundleVersion`. Those of 1.8.0 and earlier say `1.0.0-SNAPSHOT`: the release build ignored the version it was given and took the one of `gradle.properties`. The release now checks the version of these products before it publishes them
+
 ## [1.8.0]
 
 [1.8.0]: https://github.com/jakala-germany/gekko/compare/1.7.0...1.8.0

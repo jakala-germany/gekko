@@ -12,8 +12,9 @@
 # connected iPhone and registers it with the team, which a team without devices (a Personal Team) needs first.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# The release version (gradle.properties) is what Hello answers; it goes into the Info.plist of both products
-VERSION="$(sed -n 's/^VERSION_NAME=//p' "$ROOT/gradle.properties" | head -n 1)"
+# The release version is what Hello answers; it goes into the Info.plist of both products. The release workflow passes
+# it as VERSION_NAME; a local build takes the one in gradle.properties.
+VERSION="${VERSION_NAME:-$(sed -n 's/^VERSION_NAME=//p' "$ROOT/gradle.properties" | head -n 1)}"
 VERSION="${VERSION:-unknown}"
 
 DEVICE=0
@@ -85,7 +86,7 @@ cd ..
 xcodebuild -scheme GekkoAgent -destination 'generic/platform=iOS Simulator' -derivedDataPath build-agent build -quiet
 rm -rf dist/gekko-ios-agent && mkdir -p dist/gekko-ios-agent
 cp -R build-agent/Build/Products/Debug-iphonesimulator/PackageFrameworks/GekkoAgent.framework dist/gekko-ios-agent/
-plutil -replace GekkoVersion -string "$VERSION" dist/gekko-ios-agent/GekkoAgent.framework/Info.plist
+scripts/stamp-agent-version.sh dist/gekko-ios-agent/GekkoAgent.framework "$VERSION"
 codesign --force --sign - dist/gekko-ios-agent/GekkoAgent.framework
 (cd dist && zip -qr gekko-ios-agent.zip gekko-ios-agent)
 
@@ -93,7 +94,7 @@ codesign --force --sign - dist/gekko-ios-agent/GekkoAgent.framework
 xcodebuild -scheme GekkoAgent -destination 'generic/platform=tvOS Simulator' -derivedDataPath build-agent/tvos build -quiet
 rm -rf dist/gekko-tvos-agent && mkdir -p dist/gekko-tvos-agent
 cp -R build-agent/tvos/Build/Products/Debug-appletvsimulator/PackageFrameworks/GekkoAgent.framework dist/gekko-tvos-agent/
-plutil -replace GekkoVersion -string "$VERSION" dist/gekko-tvos-agent/GekkoAgent.framework/Info.plist
+scripts/stamp-agent-version.sh dist/gekko-tvos-agent/GekkoAgent.framework "$VERSION"
 codesign --force --sign - dist/gekko-tvos-agent/GekkoAgent.framework
 (cd dist && zip -qr gekko-tvos-agent.zip gekko-tvos-agent)
 echo "Built dist/gekko-ios-runner, dist/gekko-ios-agent, dist/gekko-tvos-runner and dist/gekko-tvos-agent"
