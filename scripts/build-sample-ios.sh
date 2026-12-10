@@ -3,7 +3,7 @@
 # each with the gekko agent embedded (no Xcode project needed).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="$(sed -n 's/^VERSION_NAME=//p' gradle.properties | head -n 1)"
+VERSION="${VERSION_NAME:-$(sed -n 's/^VERSION_NAME=//p' gradle.properties | head -n 1)}"
 VERSION="${VERSION:-unknown}"
 OUT=sample-ios/build
 APP=$OUT/Sample.app
@@ -12,7 +12,7 @@ rm -rf "$OUT" && mkdir -p "$APP/Frameworks"
 xcodebuild -scheme GekkoAgent -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath "$OUT/dd" build -quiet
 cp -R "$OUT/dd/Build/Products/Debug-iphonesimulator/PackageFrameworks/GekkoAgent.framework" "$APP/Frameworks/"
-plutil -replace GekkoVersion -string "$VERSION" "$APP/Frameworks/GekkoAgent.framework/Info.plist"
+scripts/stamp-agent-version.sh "$APP/Frameworks/GekkoAgent.framework" "$VERSION"
 
 SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
 xcrun swiftc -parse-as-library -sdk "$SDK" -target arm64-apple-ios15.0-simulator \
@@ -46,7 +46,7 @@ mkdir -p "$TVAPP/Frameworks"
 xcodebuild -scheme GekkoAgent -destination 'generic/platform=tvOS Simulator' \
   -derivedDataPath "$OUT/dd-tv" build -quiet
 cp -R "$OUT/dd-tv/Build/Products/Debug-appletvsimulator/PackageFrameworks/GekkoAgent.framework" "$TVAPP/Frameworks/"
-plutil -replace GekkoVersion -string "$VERSION" "$TVAPP/Frameworks/GekkoAgent.framework/Info.plist"
+scripts/stamp-agent-version.sh "$TVAPP/Frameworks/GekkoAgent.framework" "$VERSION"
 
 TVSDK=$(xcrun --sdk appletvsimulator --show-sdk-path)
 xcrun swiftc -parse-as-library -sdk "$TVSDK" -target arm64-apple-tvos15.0-simulator \

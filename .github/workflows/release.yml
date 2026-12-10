@@ -115,6 +115,31 @@ jobs:
           cp dist/gekko-ios-runner.zip dist/gekko-ios-agent.zip dist/gekko-tvos-runner.zip dist/gekko-tvos-agent.zip release-assets/
         shell: bash
 
+      # Hello answers GekkoVersion: a client tells an old agent or runner from a current one by it
+      - name: 'The iOS and tvOS products carry the release version'
+        run: |
+          failed=0
+          expect() {
+            actual="$(plutil -extract "$2" raw "$1" 2>/dev/null || echo missing)"
+            if [ "$actual" != "$3" ]; then
+              echo "::error::$2 of $1 is $actual, expected $3" >&2
+              failed=1
+            fi
+          }
+          for plist in \
+            dist/gekko-ios-agent/GekkoAgent.framework/Info.plist \
+            dist/gekko-tvos-agent/GekkoAgent.framework/Info.plist \
+            dist/gekko-ios-runner/Debug-iphonesimulator/GekkoRunnerUITests-Runner.app/PlugIns/GekkoRunnerUITests.xctest/Info.plist \
+            dist/gekko-tvos-runner/Debug-appletvsimulator/GekkoRunnerUITestsTV-Runner.app/PlugIns/GekkoRunnerUITestsTV.xctest/Info.plist
+          do
+            expect "$plist" GekkoVersion "$VERSION"
+          done
+          for plist in dist/gekko-ios-agent/GekkoAgent.framework/Info.plist dist/gekko-tvos-agent/GekkoAgent.framework/Info.plist; do
+            expect "$plist" CFBundleShortVersionString "${VERSION%%-*}"
+          done
+          exit "$failed"
+        shell: bash
+
       - name: 'Upload the assets'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
