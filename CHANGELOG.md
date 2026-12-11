@@ -11,7 +11,7 @@
 **Changed**
 
 - The run log says how long each part of a fresh start and of the end of a test took, e.g. `(fresh start 6632ms: clear 2100 [terminate 300, wipe 200, keychain 1200, privacy 400], launch 900, agent 3200, foreground 400)` and `(test end 2400ms: mocks 50, quit 2200, settings 150)`; a part that took no time is left out
-- A fresh start on an iOS simulator is faster: it does not terminate the app again when gekko stopped it at the end of the previous test and nothing started it since, it resets the app data, the keychain and the permissions at the same time, and a `simctl terminate` that hangs is asked again after 10 s instead of 30 s
+- A fresh start on an iOS simulator is faster: it does not terminate the app again when gekko stopped it at the end of the previous test and nothing started it since, it resets the app data, the keychain and the permissions at the same time, and it stops the app by ending its process instead of asking `simctl terminate`, which hung for 30 s and more on a freshly booted simulator (on CI, the first test of a run failed with `xcrun did not finish within 30s`)
 - `gekko run` starts the XCUITest system runner of an iPhone simulator when the run begins, so the tests no longer wait half a minute for it when they first need it; on an Apple TV it still starts when a test needs it. The run log says how long the setup took (`(setup 8123ms: device 310, project 20, install 41000, tests 33, system runner 167)`) and `gekko install` how long the install took
 
 ## [1.8.1]

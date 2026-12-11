@@ -84,15 +84,49 @@ class SimctlDevice(
     }
 
     /**
-     * True while the app under test is known to be stopped: gekko terminated it and nothing has started it since (a
-     * launch, a link, an install or the system runner). A fresh start then does not ask `simctl terminate` again, which
-     * costs half a second and more on a slow machine for an app that is not running.
+     * True while the app under test is known to be stopped: gekko stopped it and nothing has started it since (a
+     * launch, a link, an install or the system runner). A fresh start then does not stop it again.
      */
     private var appStopped = false
 
     override fun terminate(config: GekkoConfig) {
         appStopped = false
-        appStopped = terminateApp(bundleId(config)).exitCode == 0
+        appStopped = stopApp(bundleId(config))
+    }
+
+    /** The executable of the app under test on this simulator, see [appBinary]. */
+    private var cachedAppBinary: String? = null
+
+    /**
+     * The executable of the installed app: `<container>/<Name>.app/<CFBundleExecutable>`, which is the command line of
+     * its process on this Mac. Null when the app is not installed or its Info.plist cannot be read. Asked once; a new
+     * install puts the app in a new container, so a path that is gone is asked again.
+     */
+    private fun appBinary(bundle: String): String? {
+        val cached = cachedAppBinary
+        if (cached != null && fileExists(cached)) {
+            return cached
+        }
+        val app = simctl("get_app_container", udid, bundle, mergeStderr = false).text
+        if (!app.startsWith("/")) return null
+        val plist = "$app/Info.plist"
+        val executable = process(listOf("plutil", "-extract", "CFBundleExecutable", "raw", plist), mergeStderr = false)
+        val name = executable.text.trim()
+        if (executable.exitCode != 0 || name.isEmpty()) return null
+        return "$app/$name".also { cachedAppBinary = it }
+    }
+
+    /**
+     * Stops the app under test by ending its process (SIGTERM, then SIGKILL after 3 s), which is what `simctl
+     * terminate` does too. It does not go through CoreSimulator, which can stall `simctl terminate` for a minute and
+     * more on a freshly booted simulator. True when the app runs no more. Without the path of the app (not installed,
+     * Info.plist unreadable) `simctl terminate` is asked.
+     */
+    private fun stopApp(bundle: String): Boolean {
+        val binary = appBinary(bundle) ?: return terminateApp(bundle).exitCode == 0
+        // An app of a simulator is a process of this Mac whose command line starts with its executable
+        val pattern = "^" + Regex("""[\\^$.|?*+()\[\]{}]""").replace(binary) { "\\" + it.value } + "( |$)"
+        return process(listOf("sh", "-c", STOP_SCRIPT, "gekko", pattern)).exitCode == 0
     }
 
     /**
@@ -139,7 +173,7 @@ class SimctlDevice(
      */
     override fun clearData(config: GekkoConfig, phases: Phases) {
         val bundle = bundleId(config)
-        if (!appStopped) phases.measure("terminate") { terminateApp(bundle) }
+        if (!appStopped) phases.measure("terminate") { stopApp(bundle) }
         appStopped = false
         phases.parallel(
             "wipe" to
@@ -160,6 +194,7 @@ class SimctlDevice(
     }
 
     override fun uninstall(config: GekkoConfig): List<String> {
+        cachedAppBinary = null
         process(listOf("pkill", "-f", "xcodebuild test-without-building.*id=$udid"))
         val removed = mutableListOf<String>()
         val bundles = listOf(bundleId(config), RUNNER_HOST_BUNDLE, RUNNER_TESTS_BUNDLE)
@@ -190,6 +225,7 @@ class SimctlDevice(
 
     override fun install(config: GekkoConfig, path: String?) {
         appStopped = false
+        cachedAppBinary = null
         val source = path ?: config.ios.app ?: error("No app to install; pass a path or set ios.app in gekko.yaml")
         check(fileExists(source)) { "App not found: $source" }
         val app =
@@ -321,6 +357,20 @@ class SimctlDevice(
          * asked again.
          */
         const val TERMINATE_TIMEOUT_SECONDS = 10
+
+        /**
+         * Ends the processes whose command line matches the pattern given as the argument: SIGTERM, then SIGKILL for
+         * one that still runs after 3 s. Exits 0 when none of them runs any more.
+         */
+        private val STOP_SCRIPT =
+            """pids=${'$'}(pgrep -f -- "${'$'}1") || exit 0
+kill -TERM ${'$'}pids 2>/dev/null
+for p in ${'$'}pids; do
+  i=0
+  while kill -0 "${'$'}p" 2>/dev/null && [ "${'$'}i" -lt 300 ]; do sleep 0.01; i=${'$'}((i + 1)); done
+  kill -0 "${'$'}p" 2>/dev/null && kill -KILL "${'$'}p" 2>/dev/null
+done
+! pgrep -f -- "${'$'}1" >/dev/null"""
         const val RUNNER_HOST_BUNDLE = AppleBuilds.RUNNER_HOST_BUNDLE
         const val RUNNER_TESTS_BUNDLE = AppleBuilds.RUNNER_TESTS_BUNDLE
 

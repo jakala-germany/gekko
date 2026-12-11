@@ -55,109 +55,165 @@ class SimulatorTest {
     }
 }
 
-/** A simulator whose `xcrun simctl` calls are answered here and remembered, see [SimctlDevice]. */
-private class FakeSimctl(private val terminateExit: Int = 0, private val callMillis: Long = 0) {
+/**
+ * A simulator whose programs are answered here and remembered, see [SimctlDevice]: the app is installed at [APP] unless
+ * [installed] is false, runs while [running], and ends on a signal unless [survivesSignal].
+ */
+private class FakeSimulator(
+    var running: Boolean = false,
+    private val installed: Boolean = true,
+    private val survivesSignal: Boolean = false,
+    private val callMillis: Long = 0,
+) {
     private val lock = Mutex()
     private val calls = mutableListOf<String>()
 
-    /** The simctl subcommands in the order they were asked; the steps of a clear can come in any order. */
+    /**
+     * What was asked, in order: the simctl subcommand (`terminate`, `keychain`, ...) and `signal` for ending the
+     * processes of the app. The steps of a clear can come in any order.
+     */
     val asked: List<String>
-        get() = calls.toList()
+        get() = runBlocking { lock.withLock { calls.toList() } }
 
     fun execute(request: ProcessRequest): ProcessOutcome {
-        val subcommand = request.command.drop(2).firstOrNull().orEmpty()
-        runBlocking { lock.withLock { calls += subcommand } }
+        val command = request.command
+        val name =
+            when (command.first()) {
+                "xcrun" -> command[2]
+                "sh" -> "signal"
+                else -> command.first()
+            }
+        runBlocking { lock.withLock { calls += name } }
         busyWait(callMillis)
-        val exit = if (subcommand == "terminate") terminateExit else 0
-        return ProcessOutcome(exit, ByteArray(0), timedOut = false)
+        return when (name) {
+            "get_app_container" ->
+                when {
+                    !installed -> answer("not installed", exit = 2)
+                    command.lastOrNull() == "data" -> answer("")
+                    else -> answer(APP)
+                }
+            "plutil" -> answer("Example")
+            "signal" -> {
+                assertEquals("^/sim/Containers/Bundle/Application/1/Example\\.app/Example( |$)", command.last())
+                if (!survivesSignal) running = false
+                answer("", exit = if (running) 1 else 0)
+            }
+            "terminate" -> {
+                running = false
+                answer("")
+            }
+            "launch" -> {
+                running = true
+                answer("")
+            }
+            else -> answer("")
+        }
+    }
+
+    private fun answer(output: String, exit: Int = 0): ProcessOutcome {
+        return ProcessOutcome(exit, output.encodeToByteArray(), timedOut = false)
+    }
+
+    companion object {
+        const val APP = "/sim/Containers/Bundle/Application/1/Example.app"
     }
 }
 
 class SimctlDeviceTest {
     private val config = GekkoConfig(app = AppIds(ios = "com.example.app"))
 
-    private fun device(simctl: FakeSimctl): SimctlDevice? {
+    private fun device(simulator: FakeSimulator): SimctlDevice? {
         // There are no simulators on Windows: the device refuses to exist there
         if (isWindowsHost) return null
-        return SimctlDevice("11111111-1111-1111-1111-111111111111", simctl::execute)
+        return SimctlDevice("11111111-1111-1111-1111-111111111111", simulator::execute)
     }
 
     @Test
-    fun aFreshStartStopsTheAppFirstAndThenResetsDataKeychainAndPermissions() {
-        val simctl = FakeSimctl()
-        val device = device(simctl) ?: return
+    fun aFreshStartEndsTheProcessOfTheAppBeforeItResetsDataKeychainAndPermissions() {
+        val simulator = FakeSimulator(running = true)
+        val device = device(simulator) ?: return
 
         device.clearData(config)
 
-        assertEquals("terminate", simctl.asked.first())
-        assertEquals(
-            listOf("get_app_container", "keychain", "privacy"),
-            simctl.asked.drop(1).sorted(),
-        )
+        val asked = simulator.asked
+        assertTrue(!simulator.running, "$asked")
+        val signal = asked.indexOf("signal")
+        assertTrue(signal >= 0 && signal < asked.indexOf("keychain") && signal < asked.indexOf("privacy"), "$asked")
+        // CoreSimulator, which can stall on a freshly booted simulator, is not asked to stop the app
+        assertTrue("terminate" !in asked, "$asked")
     }
 
     @Test
     fun anAppThatGekkoStoppedIsNotStoppedAgainByTheNextFreshStart() {
-        val simctl = FakeSimctl()
-        val device = device(simctl) ?: return
+        val simulator = FakeSimulator(running = true)
+        val device = device(simulator) ?: return
 
         device.terminate(config)
         device.clearData(config)
 
-        assertEquals(1, simctl.asked.count { it == "terminate" })
+        assertEquals(1, simulator.asked.count { it == "signal" })
     }
 
     @Test
     fun anAppThatALinkCouldHaveStartedIsStoppedAgain() {
-        val simctl = FakeSimctl()
-        val device = device(simctl) ?: return
+        val simulator = FakeSimulator(running = true)
+        val device = device(simulator) ?: return
 
         device.terminate(config)
         device.openLink("example://home")
         device.clearData(config)
 
-        assertEquals(2, simctl.asked.count { it == "terminate" })
+        assertEquals(2, simulator.asked.count { it == "signal" })
     }
 
     @Test
     fun anAppThatWasInstalledSinceIsStoppedAgain() {
-        val simctl = FakeSimctl()
-        val device = device(simctl) ?: return
+        val simulator = FakeSimulator(running = true)
+        val device = device(simulator) ?: return
 
         device.terminate(config)
         device.install(config, "/")
         device.clearData(config)
 
-        assertEquals(2, simctl.asked.count { it == "terminate" })
+        assertEquals(2, simulator.asked.count { it == "signal" })
     }
 
     @Test
-    fun anAppThatDidNotStopIsStoppedAgain() {
-        val simctl = FakeSimctl(terminateExit = 1)
-        val device = device(simctl) ?: return
+    fun anAppThatDidNotEndIsStoppedAgain() {
+        val simulator = FakeSimulator(running = true, survivesSignal = true)
+        val device = device(simulator) ?: return
 
         device.terminate(config)
         device.clearData(config)
 
-        assertEquals(2, simctl.asked.count { it == "terminate" })
+        assertEquals(2, simulator.asked.count { it == "signal" })
+    }
+
+    @Test
+    fun anAppWhoseExecutableIsUnknownIsStoppedBySimctl() {
+        val simulator = FakeSimulator(running = true, installed = false)
+        val device = device(simulator) ?: return
+
+        device.terminate(config)
+
+        assertEquals(listOf("get_app_container", "terminate"), simulator.asked)
     }
 
     @Test
     fun dataKeychainAndPermissionsAreResetAtTheSameTime() {
-        val simctl = FakeSimctl(callMillis = 50)
-        val device = device(simctl) ?: return
+        val simulator = FakeSimulator(callMillis = 50)
+        val device = device(simulator) ?: return
         val phases = Phases()
 
         phases.measure("clear") { device.clearData(config, phases) }
 
         val summary = phases.summary()
-        val match = Regex("""clear (\d+) \[terminate \d+, (.*)]""").matchEntire(summary)
+        val match = Regex("""clear (\d+) \[terminate (\d+), (.*)]""").matchEntire(summary)
         assertTrue(match != null, summary)
-        assertEquals(
-            listOf("keychain", "privacy", "wipe"),
-            match.groupValues[2].split(", ").map { it.substringBefore(' ') }.sorted(),
-        )
-        // One after another the four calls take 200 ms
-        assertTrue(match.groupValues[1].toLong() < 190, summary)
+        val steps = match.groupValues[3].split(", ").associate { it.substringBefore(' ') to it.substringAfter(' ') }
+        assertEquals(setOf("keychain", "privacy", "wipe"), steps.keys)
+        // One after another the three take 150 ms
+        val resets = match.groupValues[1].toLong() - match.groupValues[2].toLong()
+        assertTrue(resets < 140, summary)
     }
 }
