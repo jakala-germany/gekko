@@ -512,4 +512,47 @@ class DriversTest {
             assertEquals(listOf<Command>(tap), system.received)
         }
     }
+
+    @Test
+    fun aRunnerThatTakesLongIsStartedOnceAtTheBeginningAndAwaitedByTheFirstCommandThatNeedsIt() {
+        runTest {
+            val agent = FakeClient { if (it is Command.Foreground) Response.ForegroundResult(true) else unsupported() }
+            val device = FakeDevice(supportsWaitFor = false, startsSystemRunnerEarly = true)
+            val system = FakeClient { Response.Ok }
+            var answers = false
+            system.reachable = { answers }
+            val drivers = drivers(device, agent, system)
+
+            drivers.startSystemRunnerEarly()
+            answers = true
+            val response = drivers.sendWithRunnerFallback(Command.PressKey("home"))
+
+            assertEquals(Response.Ok, response)
+            assertEquals(listOf(false), device.runnerStarts)
+        }
+    }
+
+    @Test
+    fun aRunnerThatIsQuickToStartIsNotStartedBeforeATestNeedsIt() {
+        runTest {
+            val device = FakeDevice(supportsWaitFor = false)
+            val system = FakeClient { Response.Ok }
+            system.reachable = { false }
+
+            drivers(device, FakeClient { Response.Ok }, system).startSystemRunnerEarly()
+
+            assertEquals(emptyList(), device.runnerStarts)
+        }
+    }
+
+    @Test
+    fun aRunnerThatAnswersAlreadyIsNotStartedEarly() {
+        runTest {
+            val device = FakeDevice(supportsWaitFor = false, startsSystemRunnerEarly = true)
+
+            drivers(device, FakeClient { Response.Ok }, FakeClient { Response.Ok }).startSystemRunnerEarly()
+
+            assertEquals(emptyList(), device.runnerStarts)
+        }
+    }
 }

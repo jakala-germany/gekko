@@ -164,9 +164,10 @@ private abstract class DeviceCommand(name: String) : CliktCommand(name = name) {
         }
     }
 
-    protected fun <T> withDrivers(block: suspend (Drivers, Device, Project) -> T): T {
-        val device = device()
-        val project = Project.load(root)
+    /** [phases] gets how long finding the device and reading the project took. */
+    protected fun <T> withDrivers(phases: Phases = Phases(), block: suspend (Drivers, Device, Project) -> T): T {
+        val device = phases.measure("device") { device() }
+        val project = phases.measure("project") { Project.load(root) }
         val drivers = Drivers(device, project.config) { say(it, err = true) }
         return runBlocking {
             try {
@@ -539,12 +540,13 @@ private class InstallCommand : DeviceCommand("install") {
         val device = device()
         val config = if (platform == Platform.Web) webConfig() else Project.load(root).config
         (device as? WebDevice)?.withDeps = withDeps
+        val started = nowMillis()
         try {
             device.install(config, path)
         } catch (error: IllegalStateException) {
             failWith(error)
         }
-        say("installed")
+        say("installed (${nowMillis() - started}ms)")
     }
 }
 
@@ -658,13 +660,18 @@ private class RunCommand : DeviceCommand("run") {
             runOnDevices(it.split(',').map(String::trim).filter(String::isNotEmpty), wanted)
             return
         }
-        withDrivers { drivers, device, project ->
-            installIfAsked(device, project, platform, strict = true)
-            val selected = selectTests(project, wanted) ?: return@withDrivers
+        val setupBegin = nowMillis()
+        val setup = Phases()
+        withDrivers(setup) { drivers, device, project ->
+            setup.measure("install") { installIfAsked(device, project, platform, strict = true) }
+            val selected = setup.measure("tests") { selectTests(project, wanted) } ?: return@withDrivers
             val units = RunUnits.forPlatform(selected, platform)
             if (units.isEmpty()) {
                 fail("No tests for ${platform.key}: every selected group is limited to other platforms", ExitCode.USAGE)
             }
+            setup.measure("system runner") { startSystemRunnerEarly(drivers) }
+            val parts = setup.summary()
+            say("(setup ${nowMillis() - setupBegin}ms${if (parts.isEmpty()) "" else ": $parts"})")
             (device as? WebDevice)?.recordVideo = record != RecordMode.None
             val healer = healer()
             val runner =
@@ -700,6 +707,15 @@ private class RunCommand : DeviceCommand("run") {
             say(summary(results))
             if (uninstall) uninstallEverything(device, project)
             exitWith(results)
+        }
+    }
+
+    /** A runner that cannot be started now is started when a test needs it, which reports why it does not start. */
+    private suspend fun startSystemRunnerEarly(drivers: Drivers) {
+        try {
+            drivers.startSystemRunnerEarly()
+        } catch (error: Exception) {
+            say("The system runner is started when a test needs it: ${error.message}", err = true)
         }
     }
 
@@ -862,6 +878,7 @@ private class RunCommand : DeviceCommand("run") {
                                     device,
                                 )
                             }
+                            sessions.forEach { startSystemRunnerEarly(it.drivers) }
                             try {
                                 // The tests of a group stay together: one unit goes to one device
                                 val work: suspend (Int, RunUnit) -> Unit = { worker, unit ->

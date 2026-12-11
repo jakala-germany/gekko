@@ -260,6 +260,10 @@ class SimctlDevice(
     override val runnerStartTimeoutMs: Long
         get() = 120_000
 
+    // An Apple TV runner takes the screen when it starts, so it starts when a test needs it and gives the screen back
+    override val startsSystemRunnerEarly: Boolean
+        get() = !isTv
+
     override fun startSystemRunner(config: GekkoConfig, log: (String) -> Unit, appInFront: Boolean) {
         // The runner can bring the app to the front, which starts it
         appStopped = false

@@ -30,6 +30,7 @@ internal class FakeDevice(
     override val isTv: Boolean = false,
     /** An iOS simulator: a prompt of SpringBoard covers the app while its agent still says it is in front. */
     override val systemAlertCoversActiveApp: Boolean = false,
+    override val startsSystemRunnerEarly: Boolean = false,
     /** How long a launch and a terminate take, so the run log has a duration to show. */
     private val launchMillis: Long = 0,
     private val terminateMillis: Long = 0,
