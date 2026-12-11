@@ -337,6 +337,13 @@ interface Device {
         get() = 20_000
 
     /**
+     * True when a run starts the system runner at its beginning, before a test needs it, because it takes long to come
+     * up (an XCUITest runner: half a minute and more on a CI machine). The tests run meanwhile.
+     */
+    val startsSystemRunnerEarly: Boolean
+        get() = false
+
+    /**
      * Starts the out-of-process runner (UiAutomator / XCUITest) that serves [systemPort]. [appInFront] says that the
      * app had the screen when the start was asked for: on an Apple TV the start takes it, so the runner gives it back.
      */
@@ -821,6 +828,9 @@ class Drivers(
 ) {
     private var systemStarted = false
 
+    /** When [startSystemRunnerEarly] started the runner; null when it did not or the runner has answered since. */
+    private var earlyStart: Long? = null
+
     /**
      * True when [Command.WaitFor] can be used instead of reading the tree over the wire; see [Device.supportsWaitFor].
      */
@@ -1097,25 +1107,43 @@ class Drivers(
         }
     }
 
+    /**
+     * Starts the system runner in the background when the device takes long to bring it up, see
+     * [Device.startsSystemRunnerEarly]; the first command for it then waits for that start instead of starting it.
+     */
+    suspend fun startSystemRunnerEarly() {
+        if (!device.startsSystemRunnerEarly || systemReachable()) return
+        device.startSystemRunner(config, log, appInFront = false)
+        earlyStart = nowMillis()
+    }
+
+    /** False also when a runner of another release answers: starting one replaces it. */
+    private suspend fun systemReachable(): Boolean {
+        return try {
+            system.isReachable()
+        } catch (error: IncompatibleVersionException) {
+            // A runner of another gekko release is still running (or one that cannot sign): startSystemRunner
+            // replaces it; whatever else holds the socket is reported when the new one does not come up
+            log("The system runner does not answer as expected, starting it again: ${error.message}")
+            false
+        }
+    }
+
     private suspend fun ensureSystemRunner() {
-        val reachable =
-            try {
-                system.isReachable()
-            } catch (error: IncompatibleVersionException) {
-                // A runner of another gekko release is still running (or one that cannot sign): startSystemRunner
-                // replaces it; whatever else holds the socket is reported when the new one does not come up
-                log("The system runner does not answer as expected, starting it again: ${error.message}")
-                false
-            }
-        if (reachable) {
+        val started = earlyStart
+        earlyStart = null
+        // A runner started early is still coming up: it is waited for, starting another would kill it
+        if (started == null && systemReachable()) {
             systemStarted = true
             return
         }
         systemStarted = false
-        // Only an Apple TV loses the screen to the runner; the others do not pay for the extra question
-        val appInFront = device.isTv && isAppInFront()
-        device.startSystemRunner(config, log, appInFront)
-        val deadline = nowMillis() + device.runnerStartTimeoutMs
+        if (started == null) {
+            // Only an Apple TV loses the screen to the runner; the others do not pay for the extra question
+            val appInFront = device.isTv && isAppInFront()
+            device.startSystemRunner(config, log, appInFront)
+        }
+        val deadline = (started ?: nowMillis()) + device.runnerStartTimeoutMs
         // The runner that was just replaced can still hold the socket for a moment; whatever keeps it is reported
         var untrusted: IncompatibleVersionException? = null
         while (nowMillis() < deadline) {
@@ -1129,6 +1157,8 @@ class Drivers(
             }
             delay(POLL_MS)
         }
+        // A runner started early that never came up is started once more, now that a command needs it
+        if (started != null) return ensureSystemRunner()
         if (untrusted != null) throw untrusted
         val reason = device.runnerDiagnostics()?.let { ":\n$it" }.orEmpty()
         throw InfrastructureException("System runner did not start$reason")
