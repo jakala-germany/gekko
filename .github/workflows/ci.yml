@@ -424,23 +424,20 @@ jobs:
         run: brew install xcodegen
         shell: bash
 
-      # Gradle and xcodebuild build side by side; the log of the CLI follows once both are done
-      - name: 'Build the CLI, the iOS and tvOS system runners, agents and sample apps'
-        run: |
-          ./gradlew ":cli:link${GEKKO_LINK}ExecutableMacosArm64" > "$RUNNER_TEMP/build-cli.log" 2>&1 &
-          cli=$!
-          apple=0
-          { ./scripts/build-ios-runner.sh && ./scripts/build-sample-ios.sh; } || apple=$?
-          gradle=0
-          wait "$cli" || gradle=$?
-          echo '::group::Build the CLI'
-          cat "$RUNNER_TEMP/build-cli.log"
-          echo '::endgroup::'
-          [ "$apple" -eq 0 ] && [ "$gradle" -eq 0 ]
+      - name: 'Build the CLI'
+        run: ./gradlew ":cli:link${GEKKO_LINK}ExecutableMacosArm64"
         shell: bash
 
       - name: 'Check --heal api over HTTPS against a fake endpoint'
         run: ./scripts/e2e-llm.sh
+        shell: bash
+
+      # Not side by side with Gradle: xcodebuild watches the Swift package at the root, and the files Gradle writes
+      # under it made it abort ("packageStructureDidChange")
+      - name: 'Build the iOS and tvOS system runners, agents and sample apps'
+        run: |
+          ./scripts/build-ios-runner.sh
+          ./scripts/build-sample-ios.sh
         shell: bash
 
       - name: 'Run the sample tests on a simulator'
