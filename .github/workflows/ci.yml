@@ -391,6 +391,11 @@ jobs:
         run: brew install xcodegen
         shell: bash
 
+      # Booting and migrating a new simulator takes a minute: it happens while the builds below run
+      - name: 'Boot an iPhone simulator'
+        run: ./scripts/boot-simulator.sh iPhone
+        shell: bash
+
       - name: 'Build the CLI'
         run: ./gradlew :cli:linkReleaseExecutableMacosArm64
         shell: bash
