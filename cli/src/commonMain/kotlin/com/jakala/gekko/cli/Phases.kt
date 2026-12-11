@@ -1,5 +1,11 @@
 package com.jakala.gekko.cli
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
+
 /**
  * How long each part of a fresh start or of the end of a test took, in the order the parts ran, for the run log. A part
  * measured while another one runs is one of its steps (clearing the app data on a simulator: terminate, wipe, ...).
@@ -21,6 +27,30 @@ class Phases {
         } finally {
             end()
         }
+    }
+
+    /**
+     * Runs [steps] at the same time and waits for all of them; each is recorded as a part of the one that is running
+     * (their sum can exceed it, that is what they saved). The first failure is thrown once every step has ended.
+     */
+    fun parallel(vararg steps: Pair<String, () -> Unit>) {
+        val finished = runBlocking {
+            steps
+                .map { (name, step) ->
+                    async(Dispatchers.IO) {
+                        val started = nowMillis()
+                        val failure = runCatching { step() }.exceptionOrNull()
+                        Triple(name, nowMillis() - started, failure)
+                    }
+                }
+                .awaitAll()
+        }
+        for ((name, millis, _) in finished) {
+            val phase = Phase(name, 0)
+            phase.millis = millis
+            (running.lastOrNull()?.steps ?: top) += phase
+        }
+        finished.firstNotNullOfOrNull { it.third }?.let { throw it }
     }
 
     @PublishedApi

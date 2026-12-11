@@ -49,7 +49,8 @@ const val PROCESS_TIMEOUT_SECONDS = 300
 /**
  * Runs [command] and waits at most [timeoutSeconds]; a hung adb or simctl must not hang the whole run, it fails with an
  * [InfrastructureException]. [environment] is added to the environment of the process only, never to its command line.
- * [stdin] is passed to the program on its standard input, [workingDirectory] is where it runs.
+ * [stdin] is passed to the program on its standard input, [workingDirectory] is where it runs. [execute] starts it (a
+ * test passes one that answers itself).
  */
 fun runProcess(
     command: List<String>,
@@ -58,9 +59,9 @@ fun runProcess(
     timeoutSeconds: Int = PROCESS_TIMEOUT_SECONDS,
     workingDirectory: String? = null,
     stdin: ByteArray? = null,
+    execute: (ProcessRequest) -> ProcessOutcome = ::executeProcess,
 ): ProcessResult {
-    val outcome =
-        executeProcess(ProcessRequest(command, mergeStderr, environment, timeoutSeconds, workingDirectory, stdin))
+    val outcome = execute(ProcessRequest(command, mergeStderr, environment, timeoutSeconds, workingDirectory, stdin))
     if (outcome.timedOut) {
         throw InfrastructureException("${command.firstOrNull() ?: "command"} did not finish within ${timeoutSeconds}s")
     }
@@ -72,11 +73,15 @@ fun runProcess(
  * instant but hangs now and then (seen with `simctl terminate` on a freshly booted CI simulator): it costs
  * [timeoutSeconds], not the whole [PROCESS_TIMEOUT_SECONDS]. A second time out fails like [runProcess] does.
  */
-fun runProcessRetrying(command: List<String>, timeoutSeconds: Int): ProcessResult {
+fun runProcessRetrying(
+    command: List<String>,
+    timeoutSeconds: Int,
+    execute: (ProcessRequest) -> ProcessOutcome = ::executeProcess,
+): ProcessResult {
     return try {
-        runProcess(command, timeoutSeconds = timeoutSeconds)
+        runProcess(command, timeoutSeconds = timeoutSeconds, execute = execute)
     } catch (error: InfrastructureException) {
-        runProcess(command, timeoutSeconds = timeoutSeconds)
+        runProcess(command, timeoutSeconds = timeoutSeconds, execute = execute)
     }
 }
 
