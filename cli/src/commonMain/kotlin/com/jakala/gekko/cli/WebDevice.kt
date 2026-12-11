@@ -146,7 +146,7 @@ class WebDevice(private val name: String, private val config: GekkoConfig, priva
         call("blur")
     }
 
-    override fun clearData(config: GekkoConfig) {
+    override fun clearData(config: GekkoConfig, phases: Phases) {
         call("closeContext")
     }
 
@@ -229,17 +229,18 @@ class WebDevice(private val name: String, private val config: GekkoConfig, priva
         config: GekkoConfig,
         settings: DeviceSettings,
         keepState: Boolean,
+        phases: Phases,
         beforeLaunch: () -> Unit,
     ): () -> Unit {
         if (shared || keepState) {
-            session()
+            phases.measure("session") { session() }
             if (hasContext()) {
-                beforeLaunch()
-                launch(config)
+                phases.measure("mocks") { beforeLaunch() }
+                phases.measure("launch") { launch(config) }
                 return {}
             }
         }
-        return super.freshStart(config, settings, keepState, beforeLaunch)
+        return super.freshStart(config, settings, keepState, phases, beforeLaunch)
     }
 
     /** The bridge holds the mocks apart from the browser context, so they are there when the context is made. */

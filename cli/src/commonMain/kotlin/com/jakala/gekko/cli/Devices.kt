@@ -179,7 +179,8 @@ interface Device {
     val isTv: Boolean
         get() = false
 
-    fun clearData(config: GekkoConfig)
+    /** Clears the app data; a device that does it in several steps measures them in [phases]. */
+    fun clearData(config: GekkoConfig, phases: Phases = Phases())
 
     /** Installs the app under test from [path] (the app of `gekko.yaml` when null); keeps its data. */
     fun install(config: GekkoConfig, path: String?)
@@ -294,19 +295,21 @@ interface Device {
      * Clears the app data, applies [settings] and launches the app. The settings go in after the data was cleared
      * because clearing also wipes per-app state such as the app language. With [keepState] (a test of a group after the
      * first) the data stays. [beforeLaunch] runs when the device is ready and the app is not started yet (the place to
-     * hand it its network mocks). Returns the function that restores the settings.
+     * hand it its network mocks). [phases] gets how long each part took. Returns the function that restores the
+     * settings.
      */
     fun freshStart(
         config: GekkoConfig,
         settings: DeviceSettings = DeviceSettings(),
         keepState: Boolean = false,
+        phases: Phases = Phases(),
         beforeLaunch: () -> Unit = {},
     ): () -> Unit {
-        stopOtherApps(config)
-        if (!keepState) clearData(config)
-        val restore = applySettings(config, settings)
-        beforeLaunch()
-        launch(config)
+        phases.measure("stop apps") { stopOtherApps(config) }
+        if (!keepState) phases.measure("clear") { clearData(config, phases) }
+        val restore = phases.measure("settings") { applySettings(config, settings) }
+        phases.measure("mocks") { beforeLaunch() }
+        phases.measure("launch") { launch(config) }
         return restore
     }
 
@@ -635,7 +638,7 @@ class AdbDevice(val serial: String?) : Device {
         }
     }
 
-    override fun clearData(config: GekkoConfig) {
+    override fun clearData(config: GekkoConfig, phases: Phases) {
         val appId = androidAppId(config)
         shell("am", "force-stop", appId)
         shell("pm", "clear", appId)

@@ -30,6 +30,9 @@ internal class FakeDevice(
     override val isTv: Boolean = false,
     /** An iOS simulator: a prompt of SpringBoard covers the app while its agent still says it is in front. */
     override val systemAlertCoversActiveApp: Boolean = false,
+    /** How long a launch and a terminate take, so the run log has a duration to show. */
+    private val launchMillis: Long = 0,
+    private val terminateMillis: Long = 0,
 ) : Device {
     val locations = mutableListOf<Pair<Double, Double>>()
     var mockLocationAllowed = 0
@@ -43,10 +46,11 @@ internal class FakeDevice(
         config: GekkoConfig,
         settings: DeviceSettings,
         keepState: Boolean,
+        phases: Phases,
         beforeLaunch: () -> Unit,
     ): () -> Unit {
         starts += keepState
-        return super.freshStart(config, settings, keepState, beforeLaunch)
+        return super.freshStart(config, settings, keepState, phases, beforeLaunch)
     }
 
     /** Every handover of mocks to the app, in order; null is the end of a handover that was not picked up. */
@@ -104,24 +108,37 @@ internal class FakeDevice(
         return ClientAuth("test key".encodeToByteArray(), "2")
     }
 
-    override fun clearData(config: GekkoConfig) {}
+    override fun clearData(config: GekkoConfig, phases: Phases) {}
 
     override fun install(config: GekkoConfig, path: String?) {}
 
     override fun launch(config: GekkoConfig, arguments: Map<String, String>) {
         events += "launch"
+        busyWait(launchMillis)
     }
 
     override fun uninstall(config: GekkoConfig): List<String> {
         return emptyList()
     }
 
-    override fun terminate(config: GekkoConfig) {}
+    override fun terminate(config: GekkoConfig) {
+        busyWait(terminateMillis)
+    }
 
     /** For every start of the system runner: whether the app had the screen. */
     val runnerStarts = mutableListOf<Boolean>()
 
     override fun startSystemRunner(config: GekkoConfig, log: (String) -> Unit, appInFront: Boolean) {
         runnerStarts += appInFront
+    }
+}
+
+/**
+ * Takes [millis] of wall-clock time; [nowMillis] measures it, so a virtual delay of a coroutine test would not count.
+ */
+internal fun busyWait(millis: Long) {
+    val until = nowMillis() + millis
+    while (nowMillis() < until) {
+        // waiting
     }
 }

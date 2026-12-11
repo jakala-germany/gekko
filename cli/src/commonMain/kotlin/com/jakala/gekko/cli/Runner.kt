@@ -323,8 +323,10 @@ class TestRunner(
             val settings = project.config.device.overriddenBy(test.device)
             currentLanguage = settings.language
             val steps = test.uses.map { Step(say = "use $it", action = Action(use = it)) } + test.steps
-            freshStart(settings, keepState) { applyLeadingMocks(steps) }
-            log("  (${if (keepState) "start in the group" else "fresh start"} ${nowMillis() - startBegin}ms)")
+            val phases = Phases()
+            freshStart(settings, keepState, phases) { applyLeadingMocks(steps) }
+            val kind = if (keepState) "start in the group" else "fresh start"
+            log("  (${timed(kind, nowMillis() - startBegin, phases)})")
             recording = if (keepState || keepSession) null else startRecording()
             execute(steps, test.timeout ?: project.config.defaultTimeoutMs, outcomes, 0)
         } catch (error: StepFailure) {
@@ -347,22 +349,27 @@ class TestRunner(
             artifacts += collectArtifacts(test.name, path, failure, failedStep, infrastructure)
         }
         artifacts += screenshots
+        val endBegin = nowMillis()
+        val end = Phases()
         // Artifacts are collected first; afterwards the app is quit so no test leaves it running
-        val video = finishRecording(recording, test.name, failure != null)
+        val video = end.measure("recording") { finishRecording(recording, test.name, failure != null) }
         if (video != null) artifacts += video
         // Whatever the test mocked is undone, however the test ended
-        warnings = endMocks()
+        warnings = end.measure("mocks") { endMocks() }
         if (rotated) {
-            runCatching { drivers.send(Command.SetOrientation(false), forceSystem = true) }
+            end.measure("orientation") {
+                runCatching { drivers.send(Command.SetOrientation(false), forceSystem = true) }
+            }
             rotated = false
         }
         if (locationMocked) {
-            runCatching { drivers.send(Command.ClearLocation, forceSystem = true) }
+            end.measure("location") { runCatching { drivers.send(Command.ClearLocation, forceSystem = true) } }
             locationMocked = false
         }
-        runCatching { device.endTest(project.config, keepSession) }
-        runCatching { restoreSettings() }
+        end.measure("quit") { runCatching { device.endTest(project.config, keepSession) } }
+        end.measure("settings") { runCatching { restoreSettings() } }
         restoreSettings = {}
+        log("  (${timed("test end", nowMillis() - endBegin, end)})")
         return TestResult(
             test.name,
             path,
@@ -452,15 +459,29 @@ class TestRunner(
         return if (runCatching { recording.stop(if (keep) path else null) }.getOrDefault(false)) path else null
     }
 
-    private suspend fun freshStart(settings: DeviceSettings, keepState: Boolean, beforeLaunch: () -> Unit) {
-        restoreSettings = device.freshStart(project.config, settings, keepState, beforeLaunch)
-        if (!drivers.waitForAgent(agentStartTimeoutMs) && !startAppAgain()) {
+    private suspend fun freshStart(
+        settings: DeviceSettings,
+        keepState: Boolean,
+        phases: Phases,
+        beforeLaunch: () -> Unit,
+    ) {
+        restoreSettings = device.freshStart(project.config, settings, keepState, phases, beforeLaunch)
+        val answered =
+            phases.measure("agent") { drivers.waitForAgent(agentStartTimeoutMs) } ||
+                phases.measure("agent again") { startAppAgain() }
+        if (!answered) {
             throw InfrastructureException(
                 "In-process agent did not respond; is the gekko agent part of this build?" +
                     device.agentHint?.let { " $it" }.orEmpty()
             )
         }
-        drivers.waitForForeground(agentStartTimeoutMs)
+        phases.measure("foreground") { drivers.waitForForeground(agentStartTimeoutMs) }
+    }
+
+    /** `fresh start 6632ms: clear 2100 [...], launch 900` for the run log; without the parts when none took time. */
+    private fun timed(what: String, millis: Long, phases: Phases): String {
+        val parts = phases.summary()
+        return if (parts.isEmpty()) "$what ${millis}ms" else "$what ${millis}ms: $parts"
     }
 
     /**

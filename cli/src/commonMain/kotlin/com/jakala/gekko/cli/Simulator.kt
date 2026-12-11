@@ -102,16 +102,20 @@ class SimctlDevice(private val requestedUdid: String?) : Device {
         }
     }
 
-    override fun clearData(config: GekkoConfig) {
+    override fun clearData(config: GekkoConfig, phases: Phases) {
         val bundle = bundleId(config)
-        terminateApp(bundle)
-        val container = simctl("get_app_container", udid, bundle, "data").text
-        if (container.startsWith("/")) {
-            runProcess(listOf("find", container, "-mindepth", "1", "-delete"))
+        phases.measure("terminate") { terminateApp(bundle) }
+        phases.measure("wipe") {
+            val container = simctl("get_app_container", udid, bundle, "data").text
+            if (container.startsWith("/")) {
+                runProcess(listOf("find", container, "-mindepth", "1", "-delete"))
+            }
         }
-        simctl("keychain", udid, "reset")
-        simctl("privacy", udid, "reset", "all", bundle)
-        config.ios.permissions.forEach { simctl("privacy", udid, "grant", it, bundle) }
+        phases.measure("keychain") { simctl("keychain", udid, "reset") }
+        phases.measure("privacy") {
+            simctl("privacy", udid, "reset", "all", bundle)
+            config.ios.permissions.forEach { simctl("privacy", udid, "grant", it, bundle) }
+        }
     }
 
     override fun uninstall(config: GekkoConfig): List<String> {

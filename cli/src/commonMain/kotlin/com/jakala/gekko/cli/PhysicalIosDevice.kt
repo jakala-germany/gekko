@@ -211,7 +211,7 @@ class PhysicalIosDevice(
     }
 
     /** The app is reinstalled: that is the only way to reset its data and permissions from the outside. */
-    override fun clearData(config: GekkoConfig) {
+    override fun clearData(config: GekkoConfig, phases: Phases) {
         val bundle = bundleId(config)
         val build =
             installedBuild
@@ -220,12 +220,14 @@ class PhysicalIosDevice(
                     "A physical iPhone gets a fresh state by reinstalling the app: set ios.deviceApp or pass --app " +
                         "(a build for iphoneos)"
                 )
-        terminate(config)
-        if (isInstalled(bundle)) {
-            devicectl.require("Uninstalling $bundle", device("uninstall", "app") + bundle)
+        phases.measure("terminate") { terminate(config) }
+        phases.measure("uninstall") {
+            if (isInstalled(bundle)) {
+                devicectl.require("Uninstalling $bundle", device("uninstall", "app") + bundle)
+            }
         }
         appRoots.clear()
-        install(config, build)
+        phases.measure("install") { install(config, build) }
     }
 
     override fun launch(config: GekkoConfig, arguments: Map<String, String>) {

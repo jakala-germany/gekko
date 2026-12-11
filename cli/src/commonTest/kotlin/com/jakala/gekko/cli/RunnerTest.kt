@@ -1280,4 +1280,31 @@ class RunnerTest {
             assertEquals(listOf("launch", "launch"), device.events)
         }
     }
+
+    @Test
+    fun theLogSaysHowLongEachPartOfTheStartAndTheEndOfATestTook() {
+        runTest {
+            val log = mutableListOf<String>()
+            val device = FakeDevice(supportsWaitFor = true, launchMillis = 5, terminateMillis = 5)
+            val runner = runner(Platform.Android, agent(Response.Ok), suggestIds = false, log = log, device = device)
+
+            val result =
+                runner.run(
+                    test(
+                        """
+                        name: Search
+                        steps:
+                          - do: { assertVisible: { id: Search.Button.Large } }
+                        """
+                    ),
+                    "tests/search.yaml",
+                )
+
+            assertNull(result.failure)
+            val start = log.single { it.contains("fresh start") }
+            assertTrue(Regex("""  \(fresh start \d+ms: .*launch \d+.*\)""").matches(start), start)
+            val end = log.single { it.contains("test end") }
+            assertTrue(Regex("""  \(test end \d+ms: .*quit \d+.*\)""").matches(end), end)
+        }
+    }
 }

@@ -10,7 +10,7 @@
 
 **Changed**
 
-- Upcoming changes go here
+- The run log says how long each part of a fresh start and of the end of a test took, e.g. `(fresh start 6632ms: clear 2100 [terminate 300, wipe 200, keychain 1200, privacy 400], launch 900, agent 3200, foreground 400)` and `(test end 2400ms: mocks 50, quit 2200, settings 150)`; a part that took no time is left out
 
 ## [1.8.1]
 
