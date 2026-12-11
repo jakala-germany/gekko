@@ -6,9 +6,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 case "$(uname -s)" in
-  Darwin) DEFAULT_GEKKO=cli/build/bin/macosArm64/releaseExecutable/gekko.kexe ;;
-  MINGW* | MSYS* | CYGWIN*) DEFAULT_GEKKO=cli/build/bin/mingwX64/releaseExecutable/gekko.exe ;;
-  *) DEFAULT_GEKKO=cli/build/bin/linuxX64/releaseExecutable/gekko.kexe ;;
+  Darwin) DEFAULT_GEKKO=cli/build/bin/macosArm64/${GEKKO_BUILD:-release}Executable/gekko.kexe ;;
+  MINGW* | MSYS* | CYGWIN*) DEFAULT_GEKKO=cli/build/bin/mingwX64/${GEKKO_BUILD:-release}Executable/gekko.exe ;;
+  *) DEFAULT_GEKKO=cli/build/bin/linuxX64/${GEKKO_BUILD:-release}Executable/gekko.kexe ;;
 esac
 GEKKO="${GEKKO:-$DEFAULT_GEKKO}"
 GEKKO="$(cd "$(dirname "$GEKKO")" && pwd)/$(basename "$GEKKO")"

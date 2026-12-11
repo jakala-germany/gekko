@@ -5,6 +5,11 @@ on:
     branches:
       - 'main'
   workflow_call:
+    inputs:
+      optimized:
+        description: 'Run the end to end tests on the optimized binaries that a release ships instead of debug ones'
+        type: boolean
+        default: false
   workflow_dispatch:
 
 concurrency:
@@ -16,6 +21,10 @@ permissions:
 
 env:
   GRADLE_OPTS: '-Dorg.gradle.daemon=false'
+  # The end to end tests run a debug CLI, which links in a fraction of the time of an optimized one; a release runs them
+  # on the optimized binaries it ships. The scripts find the binary by GEKKO_BUILD
+  GEKKO_BUILD: ${{ inputs.optimized && 'release' || 'debug' }}
+  GEKKO_LINK: ${{ inputs.optimized && 'Release' || 'Debug' }}
 
 jobs:
   hygiene:
@@ -64,6 +73,9 @@ jobs:
 
       - name: 'Set up Gradle'
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: 'Cache Kotlin/Native'
+        uses: ./.github/actions/kotlin-native-cache
 
       - name: 'The libraries and the Gradle plugin have the same version'
         run: |
@@ -121,6 +133,9 @@ jobs:
       - name: 'Set up Gradle'
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
+      - name: 'Cache Kotlin/Native'
+        uses: ./.github/actions/kotlin-native-cache
+
       - name: 'Test the macOS binary'
         run: ./gradlew :protocol:macosArm64Test :cli:macosArm64Test
         shell: bash
@@ -156,6 +171,9 @@ jobs:
       - name: 'Set up Gradle'
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
+      - name: 'Cache Kotlin/Native'
+        uses: ./.github/actions/kotlin-native-cache
+
       - name: 'Free disk space for the emulator (its data partition needs several GB)'
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
@@ -170,7 +188,7 @@ jobs:
         shell: bash
 
       - name: 'Build the CLI, the sample app and the system runner'
-        run: ./gradlew :cli:linkReleaseExecutableLinuxX64 :sample-android:assembleDebug :system-runner-android:assembleDebug
+        run: ./gradlew ":cli:link${GEKKO_LINK}ExecutableLinuxX64" :sample-android:assembleDebug :system-runner-android:assembleDebug
         shell: bash
 
       - name: 'Check --heal api over HTTPS against a fake endpoint'
@@ -214,6 +232,9 @@ jobs:
       - name: 'Set up Gradle'
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
+      - name: 'Cache Kotlin/Native'
+        uses: ./.github/actions/kotlin-native-cache
+
       - name: 'Free disk space for the emulator (its data partition needs several GB)'
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
@@ -228,7 +249,7 @@ jobs:
         shell: bash
 
       - name: 'Build the CLI, the sample app and the system runner'
-        run: ./gradlew :cli:linkReleaseExecutableLinuxX64 :sample-android:assembleDebug :system-runner-android:assembleDebug
+        run: ./gradlew ":cli:link${GEKKO_LINK}ExecutableLinuxX64" :sample-android:assembleDebug :system-runner-android:assembleDebug
         shell: bash
 
       - name: 'Run the TV tests on an Android TV emulator'
@@ -269,13 +290,16 @@ jobs:
       - name: 'Set up Gradle'
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
+      - name: 'Cache Kotlin/Native'
+        uses: ./.github/actions/kotlin-native-cache
+
       - name: 'Set up Node.js (runs Playwright for the web platform)'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
 
       - name: 'Build the CLI'
-        run: ./gradlew :cli:linkReleaseExecutableLinuxX64
+        run: ./gradlew ":cli:link${GEKKO_LINK}ExecutableLinuxX64"
         shell: bash
 
       - name: 'Run the sample tests in Chromium, Firefox and WebKit'
@@ -311,6 +335,9 @@ jobs:
       - name: 'Set up Gradle'
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
+      - name: 'Cache Kotlin/Native'
+        uses: ./.github/actions/kotlin-native-cache
+
       # The Windows binary is the product; the JVM target of the CLI is only a development aid for macOS and Linux
       - name: 'Test the Windows binary'
         run: ./gradlew :protocol:mingwX64Test :cli:mingwX64Test
@@ -343,17 +370,20 @@ jobs:
       - name: 'Set up Gradle'
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
+      - name: 'Cache Kotlin/Native'
+        uses: ./.github/actions/kotlin-native-cache
+
       - name: 'Set up Node.js (runs Playwright for the web platform)'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
 
       - name: 'Build the CLI'
-        run: ./gradlew :cli:linkReleaseExecutableMingwX64
+        run: ./gradlew ":cli:link${GEKKO_LINK}ExecutableMingwX64"
         shell: bash
 
       - name: 'The install script installs and removes the binary it is given'
-        run: ./scripts/test-install.ps1
+        run: ./scripts/test-install.ps1 -Binary "cli\build\bin\mingwX64\$($env:GEKKO_BUILD)Executable\gekko.exe"
         shell: pwsh
 
       - name: 'Run the sample tests in Chromium, Firefox and WebKit'
@@ -387,22 +417,30 @@ jobs:
       - name: 'Set up Gradle'
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
+      - name: 'Cache Kotlin/Native'
+        uses: ./.github/actions/kotlin-native-cache
+
       - name: 'Install xcodegen'
         run: brew install xcodegen
         shell: bash
 
-      - name: 'Build the CLI'
-        run: ./gradlew :cli:linkReleaseExecutableMacosArm64
+      # Gradle and xcodebuild build side by side; the log of the CLI follows once both are done
+      - name: 'Build the CLI, the iOS and tvOS system runners, agents and sample apps'
+        run: |
+          ./gradlew ":cli:link${GEKKO_LINK}ExecutableMacosArm64" > "$RUNNER_TEMP/build-cli.log" 2>&1 &
+          cli=$!
+          apple=0
+          { ./scripts/build-ios-runner.sh && ./scripts/build-sample-ios.sh; } || apple=$?
+          gradle=0
+          wait "$cli" || gradle=$?
+          echo '::group::Build the CLI'
+          cat "$RUNNER_TEMP/build-cli.log"
+          echo '::endgroup::'
+          [ "$apple" -eq 0 ] && [ "$gradle" -eq 0 ]
         shell: bash
 
       - name: 'Check --heal api over HTTPS against a fake endpoint'
         run: ./scripts/e2e-llm.sh
-        shell: bash
-
-      - name: 'Build the iOS and tvOS system runners, agents and sample apps'
-        run: |
-          ./scripts/build-ios-runner.sh
-          ./scripts/build-sample-ios.sh
         shell: bash
 
       - name: 'Run the sample tests on a simulator'

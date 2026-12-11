@@ -25,6 +25,8 @@ jobs:
   checks:
     name: 'Checks'
     uses: ./.github/workflows/ci.yml
+    with:
+      optimized: true
 
   guard:
     name: 'Guard'

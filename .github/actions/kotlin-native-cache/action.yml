@@ -1,0 +1,19 @@
+name: 'Cache Kotlin/Native'
+description: >-
+  Restores ~/.konan (the Kotlin/Native toolchain, LLVM, the sysroots and the compiler caches of the libraries) and saves
+  it at the end of the job: without it every job downloads the toolchain and builds the library caches again
+runs:
+  using: 'composite'
+  steps:
+    - name: 'Read the Kotlin version'
+      id: kotlin
+      run: echo "version=$(sed -n 's/^kotlin = "\(.*\)"$/\1/p' gradle/libs.versions.toml)" >> "$GITHUB_OUTPUT"
+      shell: bash
+
+    # A new dependency version saves a new entry (its compiler cache is new); a new Kotlin version starts over
+    - name: 'Cache ~/.konan'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.konan
+        key: konan-${{ runner.os }}-${{ runner.arch }}-${{ steps.kotlin.outputs.version }}-${{ hashFiles('gradle/libs.versions.toml') }}
+        restore-keys: konan-${{ runner.os }}-${{ runner.arch }}-${{ steps.kotlin.outputs.version }}-
