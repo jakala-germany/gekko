@@ -36,6 +36,10 @@ internal class Touches(private val automation: () -> UiAutomation) {
     /**
      * Down, the [moves] at their times, [restMs] of rest at the last position, up. The finger always lifts, also when
      * the thread is interrupted on the way.
+     *
+     * Every event carries the time it was planned for, not the time it was injected: the app takes the speed of the
+     * finger from the event times, and a thread that wakes up late on a busy machine (a CI emulator) would otherwise
+     * stretch a fast swipe into a slow one that does not fling.
      */
     private fun gesture(startX: Float, startY: Float, moves: List<TouchPoint>, restMs: Long): Boolean {
         val downTime = SystemClock.uptimeMillis()
@@ -45,11 +49,12 @@ internal class Touches(private val automation: () -> UiAutomation) {
         var injected = true
         var x = startX
         var y = startY
+        val liftAt = downTime + (moves.lastOrNull()?.atMs ?: 0) + restMs
         try {
             for (move in moves) {
-                sleepUntil(downTime + move.atMs)
-                injected =
-                    inject(MotionEvent.ACTION_MOVE, downTime, SystemClock.uptimeMillis(), move.x, move.y) && injected
+                val planned = downTime + move.atMs
+                sleepUntil(planned)
+                injected = inject(MotionEvent.ACTION_MOVE, downTime, planned, move.x, move.y) && injected
                 x = move.x
                 y = move.y
             }
@@ -57,8 +62,9 @@ internal class Touches(private val automation: () -> UiAutomation) {
                 Thread.sleep(restMs)
             }
         } finally {
-            injected =
-                inject(MotionEvent.ACTION_UP, downTime, SystemClock.uptimeMillis(), x, y, sync = true) && injected
+            // A finger that was interrupted lifts now, before its planned time
+            val upTime = minOf(liftAt, SystemClock.uptimeMillis())
+            injected = inject(MotionEvent.ACTION_UP, downTime, upTime, x, y, sync = true) && injected
         }
         return injected
     }

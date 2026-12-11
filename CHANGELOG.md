@@ -14,6 +14,10 @@
 - A fresh start on an iOS simulator is faster: it does not terminate the app again when gekko stopped it at the end of the previous test and nothing started it since, it resets the app data, the keychain and the permissions at the same time, and it stops the app by ending its process instead of asking `simctl terminate`, which hung for 30 s and more on a freshly booted simulator (on CI, the first test of a run failed with `xcrun did not finish within 30s`)
 - `gekko run` starts the XCUITest system runner of an iPhone simulator when the run begins, so the tests no longer wait half a minute for it when they first need it; on an Apple TV it still starts when a test needs it. The run log says how long the setup took (`(setup 8123ms: device 310, project 20, install 41000, tests 33, system runner 167)`) and `gekko install` how long the install took
 
+**Fixed**
+
+- The Android system runner stamps every touch with the time it was planned for instead of the time it was sent, so a fast swipe flings also on a busy machine; on a CI emulator a thread that woke up late made it a slow one now and then
+
 ## [1.8.1]
 
 [1.8.1]: https://github.com/jakala-germany/gekko/compare/1.8.0...1.8.1
