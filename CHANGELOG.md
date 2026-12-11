@@ -11,6 +11,7 @@
 **Changed**
 
 - The run log says how long each part of a fresh start and of the end of a test took, e.g. `(fresh start 6632ms: clear 2100 [terminate 300, wipe 200, keychain 1200, privacy 400], launch 900, agent 3200, foreground 400)` and `(test end 2400ms: mocks 50, quit 2200, settings 150)`; a part that took no time is left out
+- A fresh start on an iOS simulator is faster: it does not terminate the app again when gekko stopped it at the end of the previous test and nothing started it since, it resets the app data, the keychain and the permissions at the same time, and a `simctl terminate` that hangs is asked again after 10 s instead of 30 s
 
 ## [1.8.1]
 

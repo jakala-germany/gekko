@@ -62,4 +62,33 @@ class PhasesTest {
 
         assertTrue(answered)
     }
+
+    @Test
+    fun stepsThatRanAtTheSameTimeAreRecordedAsPartsOfTheRunningOne() {
+        val phases = Phases()
+
+        phases.measure("clear") { phases.parallel("wipe" to { busyWait(3) }, "keychain" to { busyWait(3) }) }
+
+        assertTrue(phases.summary().matches(Regex("""clear \d+ \[wipe \d+, keychain \d+]""")), phases.summary())
+    }
+
+    @Test
+    fun aStepThatFailsFailsTheOthersOnlyAfterTheyEnded() {
+        val phases = Phases()
+        var finished = false
+
+        val failure = runCatching {
+            phases.parallel(
+                "wipe" to { error("find failed") },
+                "keychain" to
+                    {
+                        busyWait(20)
+                        finished = true
+                    },
+            )
+        }
+
+        assertEquals("find failed", failure.exceptionOrNull()?.message)
+        assertTrue(finished)
+    }
 }

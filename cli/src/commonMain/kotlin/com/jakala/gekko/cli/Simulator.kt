@@ -7,8 +7,14 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
-/** iOS simulator controlled through `xcrun simctl`; the simulator shares the host's loopback, so no port forwarding. */
-class SimctlDevice(private val requestedUdid: String?) : Device {
+/**
+ * iOS simulator controlled through `xcrun simctl`; the simulator shares the host's loopback, so no port forwarding.
+ * [execute] starts the programs (a test passes one that answers itself).
+ */
+class SimctlDevice(
+    private val requestedUdid: String?,
+    private val execute: (ProcessRequest) -> ProcessOutcome = ::executeProcess,
+) : Device {
     private val udid: String by lazy { requestedUdid ?: singleBootedUdid() }
 
     init {
@@ -49,16 +55,26 @@ class SimctlDevice(private val requestedUdid: String?) : Device {
     }
 
     private fun simctl(vararg args: String, mergeStderr: Boolean = true): ProcessResult {
-        return runProcess(listOf("xcrun", "simctl") + args.toList(), mergeStderr)
+        return process(listOf("xcrun", "simctl") + args.toList(), mergeStderr)
+    }
+
+    private fun process(
+        command: List<String>,
+        mergeStderr: Boolean = true,
+        environment: Map<String, String> = emptyMap(),
+    ): ProcessResult {
+        return runProcess(command, mergeStderr, environment, execute = execute)
     }
 
     override fun screenshot(): ByteArray {
         val file = "/tmp/gekko-screenshot-$udid.png"
         simctl("io", udid, "screenshot", "--type=png", file)
-        return runProcess(listOf("cat", file), mergeStderr = false).stdout
+        return process(listOf("cat", file), mergeStderr = false).stdout
     }
 
     override fun openLink(url: String) {
+        // A link of the app's scheme starts it
+        appStopped = false
         val result = simctl("openurl", udid, url)
         check(result.exitCode == 0) {
             val hint =
@@ -67,13 +83,28 @@ class SimctlDevice(private val requestedUdid: String?) : Device {
         }
     }
 
+    /**
+     * True while the app under test is known to be stopped: gekko terminated it and nothing has started it since (a
+     * launch, a link, an install or the system runner). A fresh start then does not ask `simctl terminate` again, which
+     * costs half a second and more on a slow machine for an app that is not running.
+     */
+    private var appStopped = false
+
     override fun terminate(config: GekkoConfig) {
-        terminateApp(bundleId(config))
+        appStopped = false
+        appStopped = terminateApp(bundleId(config)).exitCode == 0
     }
 
-    /** `simctl terminate` answers at once; one that hangs is asked again instead of holding the run for 300 s. */
-    private fun terminateApp(bundle: String) {
-        runProcessRetrying(listOf("xcrun", "simctl", "terminate", udid, bundle), TERMINATE_TIMEOUT_SECONDS)
+    /**
+     * `simctl terminate` answers at once; one that hangs is asked again instead of holding the run for 300 s. A call
+     * that runs out a second time throws.
+     */
+    private fun terminateApp(bundle: String): ProcessResult {
+        return runProcessRetrying(
+            listOf("xcrun", "simctl", "terminate", udid, bundle),
+            TERMINATE_TIMEOUT_SECONDS,
+            execute,
+        )
     }
 
     override fun setDarkMode(enabled: Boolean): () -> Unit {
@@ -102,24 +133,34 @@ class SimctlDevice(private val requestedUdid: String?) : Device {
         }
     }
 
+    /**
+     * The app is stopped (unless it is known to be), then its data, the keychain and its permissions are reset at the
+     * same time: none of them depends on another.
+     */
     override fun clearData(config: GekkoConfig, phases: Phases) {
         val bundle = bundleId(config)
-        phases.measure("terminate") { terminateApp(bundle) }
-        phases.measure("wipe") {
-            val container = simctl("get_app_container", udid, bundle, "data").text
-            if (container.startsWith("/")) {
-                runProcess(listOf("find", container, "-mindepth", "1", "-delete"))
-            }
-        }
-        phases.measure("keychain") { simctl("keychain", udid, "reset") }
-        phases.measure("privacy") {
-            simctl("privacy", udid, "reset", "all", bundle)
-            config.ios.permissions.forEach { simctl("privacy", udid, "grant", it, bundle) }
-        }
+        if (!appStopped) phases.measure("terminate") { terminateApp(bundle) }
+        appStopped = false
+        phases.parallel(
+            "wipe" to
+                {
+                    val container = simctl("get_app_container", udid, bundle, "data").text
+                    if (container.startsWith("/")) {
+                        process(listOf("find", container, "-mindepth", "1", "-delete"))
+                    }
+                },
+            "keychain" to { simctl("keychain", udid, "reset") },
+            "privacy" to
+                {
+                    simctl("privacy", udid, "reset", "all", bundle)
+                    config.ios.permissions.forEach { simctl("privacy", udid, "grant", it, bundle) }
+                },
+        )
+        appStopped = true
     }
 
     override fun uninstall(config: GekkoConfig): List<String> {
-        runProcess(listOf("pkill", "-f", "xcodebuild test-without-building.*id=$udid"))
+        process(listOf("pkill", "-f", "xcodebuild test-without-building.*id=$udid"))
         val removed = mutableListOf<String>()
         val bundles = listOf(bundleId(config), RUNNER_HOST_BUNDLE, RUNNER_TESTS_BUNDLE)
         for (bundle in bundles.filter { isInstalled(it) }) {
@@ -128,7 +169,7 @@ class SimctlDevice(private val requestedUdid: String?) : Device {
             check(result.exitCode == 0) { "Uninstalling $bundle failed: ${result.text}" }
             removed += bundle
         }
-        runProcess(
+        process(
             listOf(
                 "rm",
                 "-rf",
@@ -148,6 +189,7 @@ class SimctlDevice(private val requestedUdid: String?) : Device {
     }
 
     override fun install(config: GekkoConfig, path: String?) {
+        appStopped = false
         val source = path ?: config.ios.app ?: error("No app to install; pass a path or set ios.app in gekko.yaml")
         check(fileExists(source)) { "App not found: $source" }
         val app =
@@ -179,12 +221,13 @@ class SimctlDevice(private val requestedUdid: String?) : Device {
     }
 
     private fun removeStartupMocks() {
-        startupMocksDirectory?.let { runProcess(listOf("rm", "-rf", it)) }
+        startupMocksDirectory?.let { process(listOf("rm", "-rf", it)) }
         startupMocksDirectory = null
         startupMocks = null
     }
 
     override fun launch(config: GekkoConfig, arguments: Map<String, String>) {
+        appStopped = false
         val framework = SimulatorArtifacts.agentFramework(config.ios, isTv)
         val environment =
             mutableMapOf("SIMCTL_CHILD_GEKKO_PORT" to "${agentPort()}", "SIMCTL_CHILD_GEKKO_TOKEN" to UserToken.value)
@@ -200,7 +243,7 @@ class SimctlDevice(private val requestedUdid: String?) : Device {
         }
         startupMocks?.let { environment["SIMCTL_CHILD_GEKKO_MOCKS"] = it }
         val result =
-            runProcess(
+            process(
                 listOf("xcrun", "simctl", "launch", udid, bundleId(config)) +
                     launchArguments +
                     arguments.flatMap { (key, value) -> listOf("-$key", value) },
@@ -218,6 +261,8 @@ class SimctlDevice(private val requestedUdid: String?) : Device {
         get() = 120_000
 
     override fun startSystemRunner(config: GekkoConfig, log: (String) -> Unit, appInFront: Boolean) {
+        // The runner can bring the app to the front, which starts it
+        appStopped = false
         val dir = SimulatorArtifacts.runnerDir(config.ios, isTv)
         log(if (isTv) "Starting tvOS system runner" else "Starting iOS system runner")
         // Starting the runner on an Apple TV takes the screen from the app: the runner gives it back
@@ -235,7 +280,7 @@ class SimctlDevice(private val requestedUdid: String?) : Device {
         val directory = env("TMPDIR")?.trimEnd('/') ?: "/tmp"
         val file = "$directory/gekko-record-${udid}-${nowMillis()}.mp4"
         val started =
-            runProcess(
+            process(
                 listOf(
                     "sh",
                     "-c",
@@ -249,9 +294,9 @@ class SimctlDevice(private val requestedUdid: String?) : Device {
         return object : Recording {
             override fun stop(path: String?): Boolean {
                 // SIGINT lets simctl finish the file
-                runProcess(listOf("sh", "-c", "kill -2 \"\$1\" 2>/dev/null; sleep 2", "gekko", pid))
-                val saved = path != null && runProcess(listOf("cp", file, path)).exitCode == 0
-                runProcess(listOf("rm", "-f", file))
+                process(listOf("sh", "-c", "kill -2 \"\$1\" 2>/dev/null; sleep 2", "gekko", pid))
+                val saved = path != null && process(listOf("cp", file, path)).exitCode == 0
+                process(listOf("rm", "-f", file))
                 return saved
             }
         }
@@ -267,8 +312,11 @@ class SimctlDevice(private val requestedUdid: String?) : Device {
     }
 
     companion object {
-        /** Terminating an app takes a second at most; a call that takes longer hangs. */
-        const val TERMINATE_TIMEOUT_SECONDS = 30
+        /**
+         * Terminating an app takes a second, on a slow CI machine up to 9 s; a call that takes longer hangs and is
+         * asked again.
+         */
+        const val TERMINATE_TIMEOUT_SECONDS = 10
         const val RUNNER_HOST_BUNDLE = AppleBuilds.RUNNER_HOST_BUNDLE
         const val RUNNER_TESTS_BUNDLE = AppleBuilds.RUNNER_TESTS_BUNDLE
 
