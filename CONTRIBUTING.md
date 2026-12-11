@@ -39,6 +39,8 @@ Running programs and the operating system calls of the CLI are C code in `cli/sr
 
 `e2e-web.sh` installs Playwright and the browsers; on Linux `GEKKO_WEB_WITH_DEPS=1` adds the browsers' system libraries.
 
+The `e2e-*.sh` scripts run the release binary of the CLI; `GEKKO_BUILD=debug` makes them run the debug one (`linkDebugExecutable…`, which links much faster), and `GEKKO` names any other binary. CI tests pull requests and `main` with the debug binary and a release with the optimized ones it ships.
+
 Format Kotlin with `./gradlew ktfmtFormat && ./gradlew -p gradle-plugin ktfmtFormat`; CI fails on unformatted files. The
 style is [ktfmt](https://github.com/facebook/ktfmt) (kotlinlang style, 120 columns), set up by the convention plugin
 `build-logic/src/main/kotlin/gekko-format.gradle.kts`.

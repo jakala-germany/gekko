@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-GEKKO="${GEKKO:-cli/build/bin/macosArm64/releaseExecutable/gekko.kexe}"
+GEKKO="${GEKKO:-cli/build/bin/macosArm64/${GEKKO_BUILD:-release}Executable/gekko.kexe}"
 GEKKO="$(cd "$(dirname "$GEKKO")" && pwd)/$(basename "$GEKKO")"
 OUT=build/e2e
 rm -rf "$OUT" && mkdir -p "$OUT"

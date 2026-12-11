@@ -6,9 +6,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 if [ "$(uname)" = "Darwin" ]; then
-  GEKKO="${GEKKO:-cli/build/bin/macosArm64/releaseExecutable/gekko.kexe}"
+  GEKKO="${GEKKO:-cli/build/bin/macosArm64/${GEKKO_BUILD:-release}Executable/gekko.kexe}"
 else
-  GEKKO="${GEKKO:-cli/build/bin/linuxX64/releaseExecutable/gekko.kexe}"
+  GEKKO="${GEKKO:-cli/build/bin/linuxX64/${GEKKO_BUILD:-release}Executable/gekko.kexe}"
 fi
 GEKKO="$(cd "$(dirname "$GEKKO")" && pwd)/$(basename "$GEKKO")"
 
