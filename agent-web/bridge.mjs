@@ -36,6 +36,12 @@ const WHEEL_STEP = 300
 // How long a fill waits for the element to be editable and stable; a browser that is starting while others run is slow
 const FILL_TIMEOUT_MS = 10_000
 const GOTO_ATTEMPTS = 3
+// Diagnostics in the log of the bridge (logs/<session>.log in the gekko home): an operation that takes longer than SLOW_MS
+// leaves a line, one that runs longer than STALL_MS leaves one while it still runs (a hung one never ends), each with what
+// Playwright did meanwhile. TRACE_LINES of the Playwright log are kept for that and written only then
+const SLOW_MS = 1_000
+const STALL_MS = 5_000
+const TRACE_LINES = 300
 
 if (!PORT || TOKEN.length < 32) {
   console.error('gekko bridge: --port and GEKKO_BRIDGE_TOKEN are required')
@@ -65,6 +71,67 @@ const state = {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+// ----------------------------------------------------------------------------------------------------------- diagnostics
+
+const trace = []
+
+function stamp(time = Date.now()) {
+  return new Date(time).toISOString().slice(11, 23)
+}
+
+function report(line) {
+  console.error(`${stamp()} [${state.engine || 'bridge'}] ${line}`)
+}
+
+// What Playwright does (its API calls and what they wait for) and what the browser process prints
+const playwrightLogger = {
+  isEnabled: (name) => name === 'api' || name === 'browser',
+  log: (name, severity, message) => {
+    trace.push({ at: Date.now(), text: `${stamp()} ${name} ${severity}: ${message}` })
+    if (trace.length > TRACE_LINES) trace.shift()
+  },
+}
+
+// Only the numbers and flags of a request are logged (a point, a count): its texts can be secrets of the test
+function describeRequest(body) {
+  const fields = Object.entries(body || {}).filter(([key, value]) => key !== 'op' && (typeof value === 'number' || typeof value === 'boolean'))
+  return fields.length === 0 ? '' : ` (${fields.map(([key, value]) => `${key}=${value}`).join(', ')})`
+}
+
+// The Playwright lines since [since], with the texts of the request taken out, since a Playwright call can name them
+function traceSince(since, body) {
+  const secrets = Object.entries(body || {})
+    .filter(([key, value]) => key !== 'op' && typeof value === 'string' && value.length > 0)
+    .map(([, value]) => value)
+  return trace
+    .filter((entry) => entry.at >= since)
+    .map((entry) => secrets.reduce((text, secret) => text.split(secret).join('***'), entry.text))
+    .map((text) => `    ${text}`)
+}
+
+// Runs [work] for [operation] and writes to the log when it is slow; [queued] is when the request arrived, so the time it
+// waited behind the operations before it shows too
+async function timed(operation, body, queued, work) {
+  const started = Date.now()
+  const waited = started - queued
+  let shownUntil = started
+  const stall = setTimeout(() => {
+    report(`${operation}${describeRequest(body)} still runs after ${Date.now() - started}ms (waited ${waited}ms in the queue)`)
+    traceSince(shownUntil, body).forEach((line) => console.error(line))
+    shownUntil = Date.now()
+  }, STALL_MS)
+  try {
+    return await work()
+  } finally {
+    clearTimeout(stall)
+    const took = Date.now() - started
+    if (took >= SLOW_MS || waited >= SLOW_MS) {
+      report(`${operation}${describeRequest(body)} took ${took}ms (waited ${waited}ms in the queue)`)
+      traceSince(shownUntil, body).forEach((line) => console.error(line))
+    }
+  }
+}
+
 function note(line) {
   state.console.push(line)
   if (state.console.length > CONSOLE_LINES) state.console.shift()
@@ -89,7 +156,7 @@ async function start({ browser, headless = true, viewport, device }) {
   state.device = device ? playwright.devices[device] : null
   if (device && !state.device) throw fail(`Playwright does not know the device ${device}`)
   try {
-    state.browser = await playwright[browser].launch({ headless })
+    state.browser = await playwright[browser].launch({ headless, logger: playwrightLogger })
   } catch (error) {
     state.engine = null
     throw fail(`${browser} could not be started: ${firstLine(error)}; install it with: gekko install --platform web`)
@@ -762,8 +829,10 @@ let chain = Promise.resolve()
 const UNQUEUED = new Set(['hello', 'dialog', 'console', 'shutdown'])
 
 function run(operation, body) {
-  if (UNQUEUED.has(operation)) return Promise.resolve().then(() => operations[operation](body))
-  const result = chain.then(() => operations[operation](body))
+  const queued = Date.now()
+  const work = () => timed(operation, body, queued, () => operations[operation](body))
+  if (UNQUEUED.has(operation)) return Promise.resolve().then(work)
+  const result = chain.then(work)
   chain = result.catch(() => {})
   return result
 }

@@ -18,6 +18,15 @@ BROWSERS=(chromium firefox webkit)
 DEPS=()
 if [ -n "${GEKKO_WEB_WITH_DEPS:-}" ]; then DEPS=(--with-deps); fi
 
+# The bridges write slow and stalled operations to their logs (web/logs in the gekko home). A bridge starts its log anew
+# whenever it starts, so what a step left is kept in $OUT (which the CI uploads) before the next step, and on any exit
+BRIDGE_LOGS="${GEKKO_HOME:-$HOME/.gekko}/web/logs"
+keep_bridge_logs() {
+  mkdir -p "$OUT/bridge-logs/$1"
+  cp "$BRIDGE_LOGS"/*.log "$OUT/bridge-logs/$1/" 2>/dev/null || true
+}
+trap 'keep_bridge_logs last' EXIT
+
 "$GEKKO" --version
 "$GEKKO" check --project examples/sample-tests
 
@@ -31,12 +40,14 @@ for browser in "${BROWSERS[@]}"; do
   "$GEKKO" run --project examples/sample-tests --platform web -s "$browser" \
     --exclude-tags broken,broken-group,android-only,ios-only,session-shared,tv \
     --junit "$OUT/junit-$browser.xml" --output "$OUT/$browser"
+  keep_bridge_logs "$browser"
 done
 
 # A shared session keeps the browser context between the tests of a run: the second test sees what the first stored
 for browser in "${BROWSERS[@]}"; do
   GEKKO_WEB_SESSION=shared "$GEKKO" run --project examples/sample-tests --platform web -s "$browser" --tags session-shared \
     --junit "$OUT/junit-shared-$browser.xml" --output "$OUT/shared-$browser"
+  keep_bridge_logs "shared-$browser"
 done
 # ... and a fresh session does not: the same two tests must fail in the second one
 status=0
@@ -49,6 +60,7 @@ fi
 # All browsers at the same time: every engine runs the whole selection
 "$GEKKO" run --project examples/sample-tests --devices chromium,firefox,webkit --tags smoke \
   --junit "$OUT/junit-parallel.xml" --output "$OUT/parallel"
+keep_bridge_logs parallel
 for browser in "${BROWSERS[@]}"; do
   grep -q "classname=\"$browser\"" "$OUT/junit-parallel.xml"
 done
