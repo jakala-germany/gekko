@@ -188,7 +188,7 @@ jobs:
         shell: bash
 
       - name: 'Build the CLI, the sample app and the system runner'
-        run: ./gradlew ":cli:link${GEKKO_LINK}ExecutableLinuxX64" :sample-android:assembleDebug :system-runner-android:assembleDebug
+        run: ./gradlew ":cli:link${GEKKO_LINK}ExecutableLinuxX64" :sample-android:assembleDebug :sample-android:assembleInternal :system-runner-android:assembleDebug
         shell: bash
 
       - name: 'Check --heal api over HTTPS against a fake endpoint'

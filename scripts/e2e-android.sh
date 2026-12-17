@@ -1,6 +1,7 @@
 #!/bin/bash
 # Runs examples/sample-tests on the connected emulator with the freshly built CLI; used by CI, works locally too.
-# Needs: ./gradlew :cli:linkReleaseExecutableLinuxX64 (or :macosArm64) :sample-android:assembleDebug :system-runner-android:assembleDebug
+# Needs: ./gradlew :cli:linkReleaseExecutableLinuxX64 (or :macosArm64) :sample-android:assembleDebug
+#   :sample-android:assembleInternal :system-runner-android:assembleDebug
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -79,4 +80,19 @@ if [ "$status" -ne 2 ]; then
   echo "a missing gekko.yaml must exit with 2, got $status" >&2
   exit 1
 fi
+# A build that is not debuggable and shrunk by R8 (an internal build for testers): run-as is refused there, so the agent
+# takes its key and the mocks of a start through its provider
+adb install -r sample-android/build/outputs/apk/internal/sample-android-internal.apk
+if adb shell run-as com.jakala.gekko.sample true >/dev/null 2>&1; then
+  echo "the internal build of the sample must not be debuggable" >&2
+  exit 1
+fi
+"$GEKKO" run --project examples/sample-tests --tags smoke,network --exclude-tags broken,ios-only,web-only,tv   --junit "$OUT/internal-junit.xml" --output "$OUT/internal" 2>&1 | tee "$OUT/internal.log"
+# An app that gekko did not start gets its key when gekko connects
+adb shell am force-stop com.jakala.gekko.sample
+adb shell am start -n com.jakala.gekko.sample/.MainActivity
+"$GEKKO" tree --project examples/sample-tests > "$OUT/internal-tree.txt"
+grep -q "sample" "$OUT/internal-tree.txt"
+adb install -r sample-android/build/outputs/apk/debug/sample-android-debug.apk
+
 echo "Android end to end passed"

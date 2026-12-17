@@ -6,6 +6,9 @@ plugins {
 }
 
 gekko {
+    // internal: a build for testers that is not debuggable and shrunk by R8, where the agent takes its key through its
+    // provider instead of run-as
+    variants.set(listOf("debug", "internal"))
     agent.set(project(":agent-android"))
     // The agent of this build is the one the hooks are made for
     networkMocks.set(true)
@@ -25,6 +28,18 @@ android {
     }
 
     buildFeatures { compose = true }
+
+    buildTypes {
+        create("internal") {
+            initWith(getByName("release"))
+            isDebuggable = false
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            signingConfig = signingConfigs.getByName("debug")
+            // The agent of this repository has debug and release only
+            matchingFallbacks += listOf("release")
+        }
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
