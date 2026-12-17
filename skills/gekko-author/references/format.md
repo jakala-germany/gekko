@@ -360,7 +360,7 @@ steps:
 | `setLocation` | yes (emulators through the console, physical devices through the system runner) | simulators and iPhones | yes |
 | `setPermissions` | all names, or a full permission name | simulators: `location`, `microphone`, `contacts`, `calendar`, `photos`; iPhones: no (the step fails) | `location`, `camera`, `microphone`, `notifications`, `clipboard` or a Playwright permission name |
 | `checked` | switches, checkboxes, radio buttons | switches and toggle buttons (iOS 17 and later for toggle buttons) | checkboxes, radio buttons, `aria-checked` and `aria-pressed` |
-| `mock`, `clearMocks` | OkHttp and `HttpURLConnection` of a debuggable build with the gekko Gradle plugin, on emulators and devices | everything on `URLSession`, simulators only | every request of the page (not the ones a service worker answers) |
+| `mock`, `clearMocks` | OkHttp and `HttpURLConnection` of a build with the gekko Gradle plugin, on emulators and devices | everything on `URLSession`, simulators only | every request of the page (not the ones a service worker answers) |
 
 iOS runs on simulators and on iPhones on a USB cable; an iPhone has no `--record`, no `setPermissions` and no network mocks, and an Apple TV is a simulator only. Steps that only one platform can do go behind `platform: android`, `platform: ios` or `platform: web` (or a list such as `platform: [android, web]`) so the same file runs everywhere. Platform-only values for an id belong to the same rule: `id: { android: a }` alone needs `platform: android`.
 
@@ -426,7 +426,7 @@ steps:
 
 | Platform | Devices | What it needs |
 |---|---|---|
-| Android | emulators and physical devices | a debuggable build with the gekko Gradle plugin (`networkMocks` is on by default, unless the plugin is told to use an agent of another release) |
+| Android | emulators and physical devices | a build with the gekko Gradle plugin (`networkMocks` is on by default, unless the plugin is told to use an agent of another release) |
 | iOS | simulators only (not on iPhones) | the gekko agent injected into the app (`ios.agentFramework`) |
 | Web | Chromium, Firefox and WebKit | nothing in the page |
 
@@ -443,7 +443,7 @@ A library counts as covered when it makes its requests through one of the covere
   - Content inside a `WebView`.
   - An OkHttp that an app or library repackaged under another package name (not `okhttp3`).
   - A connection that the app opened before its mock was set.
-- Good to know: the mocks at the start of a test reach the app through its private directory (`run-as`), which needs a debuggable build, the build that has the agent anyway. `gekko { networkMocks.set(false) }` leaves the bytecode of the app alone, and mocks do nothing then.
+- Good to know: the mocks at the start of a test reach the app through its private directory: with `run-as` in a debuggable build, through the provider of the agent in any other (that starts the app, so gekko stops it again before the start the test makes). `gekko { networkMocks.set(false) }` leaves the bytecode of the app alone, and mocks do nothing then.
 
 **iOS simulators**
 

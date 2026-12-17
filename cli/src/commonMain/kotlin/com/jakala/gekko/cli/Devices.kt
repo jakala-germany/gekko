@@ -10,6 +10,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -51,7 +53,8 @@ class GekkoClient(private val port: Int, private val role: String, auth: ClientA
         const val REACHABLE_TIMEOUT_MS = 3_000L
         val HELLO_BODY = encodeCommand(Command.Hello).encodeToByteArray()
         const val ANDROID_HINT =
-            " On Android the agent only answers in a debuggable build, because it gets its key through run-as."
+            " On Android the agent only answers a CLI that handed it its key: through run-as in a debuggable build, " +
+                "through its provider (gekko 1.9 or newer) in any other."
     }
 
     private val http = HttpClient(CIO) { install(HttpTimeout) { requestTimeoutMillis = 60_000 } }
@@ -405,22 +408,45 @@ class AdbDevice(val serial: String?) : Device {
     }
 
     override fun agentClient(config: GekkoConfig): CommandClient {
-        // An app that gekko did not start (by hand, or by an earlier run that cleared its data) needs the key as well
-        runCatching { writeAgentKey(androidAppId(config)) }
+        // An app that gekko did not start (by hand, or by an earlier run that cleared its data) needs the key as well.
+        // The provider would start an app that does not run, so it only hands the key to one that does.
+        val appId = androidAppId(config)
+        runCatching {
+            if (writeAgentKey(appId) != null && isAppRunning(config)) {
+                callAgentProvider(appId, Protocol.PROVIDER_SET_KEY, agentKey(appId))
+            }
+        }
         return super.agentClient(config)
     }
 
+    private fun agentKey(appId: String): String {
+        return ClientAuth.androidKey(UserToken.value, agentSocketName(appId))
+    }
+
     /**
-     * Leaves the key of the agent in the private directory of the app, where the agent reads it with every request. A
-     * debuggable build only lets `run-as` in, and that is the point: no other app on the device can read the key, so
-     * none can pass for the agent. Returns what `run-as` said when it failed, null when the key is in place. The file
-     * is renamed into place, so the agent, which reads it with every request, never sees it half written.
+     * Leaves the key of the agent in the private directory of the app, where the agent reads it with every request, so
+     * no other app on the device can read the key and none can pass for the agent. A debuggable build lets `run-as` in;
+     * any other build takes the key through the provider of the agent ([callAgentProvider]), which needs the app to
+     * run. Returns what `run-as` said when it failed, null when the key is in place. The file is renamed into place, so
+     * the agent, which reads it with every request, never sees it half written.
      */
     private fun writeAgentKey(appId: String): String? {
-        val key = ClientAuth.androidKey(UserToken.value, agentSocketName(appId))
+        val key = agentKey(appId)
         val file = Protocol.AGENT_KEY_FILE
         val result = shell("run-as", appId, "sh", "-c", "umask 077; printf %s $key > $file.tmp && mv $file.tmp $file")
         return if (result.exitCode == 0) null else result.text.trim()
+    }
+
+    /**
+     * Calls [method] of the provider of the agent (`content call`), the way into a build that is not debuggable: only
+     * adb (shell) and root may call it. It starts the app when it does not run. Returns what went wrong, null when the
+     * agent did what it was asked; an agent of gekko 1.8 or older has no provider.
+     */
+    private fun callAgentProvider(appId: String, method: String, arg: String? = null): String? {
+        val uri = "content://$appId${Protocol.AGENT_PROVIDER_SUFFIX}"
+        val argument = if (arg != null) arrayOf("--arg", arg) else emptyArray()
+        val result = shell("content", "call", "--uri", uri, "--method", method, *argument)
+        return providerFailure(result.text)
     }
 
     /**
@@ -494,6 +520,10 @@ class AdbDevice(val serial: String?) : Device {
      */
     override fun setStartupMocks(config: GekkoConfig, mocks: String?) {
         val appId = androidAppId(config)
+        if (!isDebuggable(appId)) {
+            setStartupMocksThroughProvider(config, mocks)
+            return
+        }
         if (mocks == null) {
             shell("run-as", appId, "rm", "-f", MockRules.STARTUP_FILE)
             return
@@ -523,6 +553,44 @@ class AdbDevice(val serial: String?) : Device {
         }
     }
 
+    /**
+     * A build that is not debuggable gets the mocks through the provider of the agent. Calling it starts the app, whose
+     * agent has read the mocks file of this start already by then, so an app that did not run is stopped again: its
+     * next start is the one that reads the mocks, before the code of the app makes a request.
+     */
+    private fun setStartupMocksThroughProvider(config: GekkoConfig, mocks: String?) {
+        val appId = androidAppId(config)
+        val wasRunning = isAppRunning(config)
+        try {
+            if (mocks == null) {
+                callAgentProvider(appId, Protocol.PROVIDER_MOCKS_CLEAR)
+                return
+            }
+            val parts = providerParts(mocks)
+            parts.forEachIndexed { index, part ->
+                val method = if (index == 0) Protocol.PROVIDER_MOCKS_BEGIN else Protocol.PROVIDER_MOCKS_APPEND
+                callAgentProvider(appId, method, part)?.let { failure -> throw providerException(appId, failure) }
+            }
+            callAgentProvider(appId, Protocol.PROVIDER_MOCKS_COMMIT)?.let { failure ->
+                throw providerException(appId, failure)
+            }
+        } finally {
+            if (!wasRunning) shell("am", "force-stop", appId)
+        }
+    }
+
+    /** True when `run-as` lets gekko into the private directory of [appId]. */
+    private fun isDebuggable(appId: String): Boolean {
+        return shell("run-as", appId, "true").exitCode == 0
+    }
+
+    private fun providerException(appId: String, failure: String): ConfigurationException {
+        return ConfigurationException(
+            "The gekko agent in $appId did not take what gekko handed over ($failure). A build that is not debuggable " +
+                "needs the agent of gekko 1.9 or newer; update the Gradle plugin and the CLI together."
+        )
+    }
+
     override fun launch(config: GekkoConfig, arguments: Map<String, String>) {
         val appId = androidAppId(config)
         if (!isInstalled(appId)) {
@@ -530,12 +598,17 @@ class AdbDevice(val serial: String?) : Device {
                 "$appId is not installed on ${serial ?: "the device"}; install it (gekko install, --app)"
             )
         }
-        writeAgentKey(appId)?.let { failure ->
-            throw ConfigurationException(
-                "The gekko agent needs a debuggable build of $appId: gekko hands it its key with run-as, which refuses " +
-                    "any other build ($failure). Build a debug variant, and list only debug variants in gekko { variants }."
-            )
+        // A build that is not debuggable refuses run-as: its agent takes the key through its provider once it runs
+        val keyWritten = writeAgentKey(appId) == null
+        startApp(config, appId, arguments)
+        if (!keyWritten) {
+            callAgentProvider(appId, Protocol.PROVIDER_SET_KEY, agentKey(appId))?.let { failure ->
+                throw providerException(appId, failure)
+            }
         }
+    }
+
+    private fun startApp(config: GekkoConfig, appId: String, arguments: Map<String, String>) {
         val activity = config.app.androidActivity
         if (activity != null) {
             shell("am", "start", "-n", "$appId/$activity", *extras(arguments))
@@ -649,7 +722,8 @@ class AdbDevice(val serial: String?) : Device {
         val appId = androidAppId(config)
         shell("am", "force-stop", appId)
         shell("pm", "clear", appId)
-        // The clear took the key with it; an app that something else starts (a link) would not find it
+        // The clear took the key with it; an app that something else starts (a link) would not find it. A build that is
+        // not debuggable gets it when gekko connects (agentClient), the provider would start the app now.
         runCatching { writeAgentKey(appId) }
         config.android.permissions.forEach { shell("pm", "grant", appId, it) }
     }
@@ -767,6 +841,32 @@ class AdbDevice(val serial: String?) : Device {
 
         /** Below this API level `adb shell` returns no exit codes and has no `cmd`, which the CLI relies on. */
         const val MIN_API = 24
+
+        /**
+         * How much of the mocks one `content call` carries (before Base64): far below what one argument of a shell
+         * command and one binder transaction may hold.
+         */
+        const val PROVIDER_PART_BYTES = 32 * 1024
+
+        /** The mocks in Base64 parts for the provider of the agent; at least one part, so an empty text arrives too. */
+        @OptIn(ExperimentalEncodingApi::class)
+        fun providerParts(mocks: String): List<String> {
+            val bytes = mocks.encodeToByteArray()
+            if (bytes.isEmpty()) return listOf("")
+            return (bytes.indices step PROVIDER_PART_BYTES).map { start ->
+                Base64.encode(bytes, start, minOf(start + PROVIDER_PART_BYTES, bytes.size))
+            }
+        }
+
+        /**
+         * What `content call` printed when the provider did not do what it was asked, null when it did. `content` exits
+         * with 0 also when it failed, only the text tells (`Result: Bundle[{gekko=ok}]`).
+         */
+        fun providerFailure(output: String): String? {
+            val ok = "${Protocol.PROVIDER_RESULT_KEY}=${Protocol.PROVIDER_RESULT_OK}"
+            if (output.contains(ok)) return null
+            return output.lines().firstOrNull { it.isNotBlank() }?.trim() ?: "no answer"
+        }
 
         /**
          * The error for a device whose `ro.build.version.sdk` is [sdkProperty], or null when it is fine or unreadable.
