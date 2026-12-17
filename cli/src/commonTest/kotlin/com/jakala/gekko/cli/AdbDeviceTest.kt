@@ -1,5 +1,7 @@
 package com.jakala.gekko.cli
 
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -74,5 +76,38 @@ class AdbDeviceTest {
             "The device runs Android API 21; gekko needs an emulator or device with API 24 (Android 7.0) or newer",
             AdbDevice.unsupportedApi(null, "21"),
         )
+    }
+
+    @Test
+    fun theProviderDidWhatItWasAskedWhenItsBundleSaysSo() {
+        assertNull(AdbDevice.providerFailure("Result: Bundle[{gekko=ok}]"))
+    }
+
+    @Test
+    fun anAgentWithoutProviderOrACallerThatMayNotIsAFailureWithTheFirstLine() {
+        assertEquals(
+            "Error while accessing provider:com.example.gekko",
+            AdbDevice.providerFailure(
+                "Error while accessing provider:com.example.gekko\njava.lang.IllegalArgumentException: Unknown authority"
+            ),
+        )
+        assertEquals("Result: null", AdbDevice.providerFailure("Result: null"))
+        assertEquals("no answer", AdbDevice.providerFailure(""))
+    }
+
+    @OptIn(ExperimentalEncodingApi::class)
+    @Test
+    fun theMocksGoToTheProviderInBase64PartsThatAddUpToThemAgain() {
+        val mocks = "{\"rules\":\"" + "ä".repeat(AdbDevice.PROVIDER_PART_BYTES) + "\"}"
+
+        val parts = AdbDevice.providerParts(mocks)
+
+        assertEquals(3, parts.size)
+        assertEquals(mocks, parts.map { Base64.decode(it) }.reduce { all, part -> all + part }.decodeToString())
+    }
+
+    @Test
+    fun emptyMocksAreOnePart() {
+        assertEquals(listOf(""), AdbDevice.providerParts(""))
     }
 }

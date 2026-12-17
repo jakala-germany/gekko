@@ -12,5 +12,14 @@
                 android:name="com.jakala.gekko.agent.GekkoInitializer"
                 android:value="androidx.startup" />
         </provider>
+
+        <!-- How the CLI hands the key and the startup mocks to a build that is not debuggable (no run-as there). DUMP
+             is held by adb (shell) and root only, and the provider checks the uid of every caller as well. -->
+        <provider
+            android:name="com.jakala.gekko.agent.GekkoShellProvider"
+            android:authorities="${applicationId}.gekko"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            tools:ignore="ExportedContentProvider" />
     </application>
 </manifest>

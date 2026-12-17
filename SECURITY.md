@@ -33,9 +33,10 @@ puts a small agent into debug builds of the app under test (on the web it inject
 
 - The agent belongs in the variants you list in `gekko { variants.set(...) }` (default `debug`), never in a build for
   users. It can tap anything and read the whole UI; a store build that contains it is a remote control for the app. On
-  Android the agent only answers a CLI that holds its key, and the CLI hands the key over with `run-as`, which only a
-  debuggable build allows: in any other build the agent refuses every command, and the Gradle plugin warns about the
-  variant. Do not list a non-debuggable variant.
+  Android the agent only answers a CLI that holds its key. The CLI hands the key over with `run-as` in a debuggable
+  build and through the provider of the agent (`content call`) in any other; only adb (shell) and root may call that
+  provider, so no other app can hand the agent a key of its own. A build that is not debuggable (an internal build
+  with R8, for testers) can hold the agent, a build for the store must not.
 - The CLI and the servers it talks to (Android agent and system runner, iOS agent and system runner, web bridge)
   authenticate each other. Whoever listens on a port or a socket first can answer the CLI, so a program that does so
   (another app on the device, another process or user of the machine) can neither give orders nor pass for the server:
@@ -53,7 +54,8 @@ puts a small agent into debug builds of the app under test (on the web it inject
       reached through `adb forward`. Only `adb` (shell), root and the app itself can connect, and the agent adds no
       INTERNET permission. On top of that every socket has its own key, derived from the per-user token (the token itself
       never goes onto a device): the agent reads its key from a file in the private directory of the app that the CLI
-      writes with `run-as`, the runner gets its key as an argument of `am instrument`. No other app can read either, so no
+      writes with `run-as` or, in a build that is not debuggable, through the provider of the agent: it asks for `DUMP`
+      and checks that the caller is adb (shell) or root. The runner gets its key as an argument of `am instrument`. No other app can read either, so no
       other app can pass for the agent or the runner.
     - iOS simulators: loopback with a port per simulator. The key is the per-user token in `~/.gekko/token` (readable by
       that user only; on Windows a protected ACL that names only that user, so not even administrators or SYSTEM are

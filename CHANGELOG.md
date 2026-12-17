@@ -6,10 +6,11 @@
 
 **New**
 
-- Upcoming additions go here
+- Android: the agent works in a build that is not debuggable, e.g. an internal build with R8 for testers. `run-as` is refused there, so the CLI hands the agent its key and the network mocks of a start through a provider of the agent (`adb shell content call`) instead; only adb (shell) and root may call it (it asks for `DUMP` and checks the uid of the caller). A debuggable build goes on with `run-as`. The agent and the CLI have to be of this release or newer for a build that is not debuggable
 
 **Changed**
 
+- The Gradle plugin no longer warns about a listed variant that is not debuggable
 - The run log says how long each part of a fresh start and of the end of a test took, e.g. `(fresh start 6632ms: clear 2100 [terminate 300, wipe 200, keychain 1200, privacy 400], launch 900, agent 3200, foreground 400)` and `(test end 2400ms: mocks 50, quit 2200, settings 150)`; a part that took no time is left out
 - A fresh start on an iOS simulator is faster: it does not terminate the app again when gekko stopped it at the end of the previous test and nothing started it since, it resets the app data, the keychain and the permissions at the same time, and it stops the app by ending its process instead of asking `simctl terminate`, which hung for 30 s and more on a freshly booted simulator (on CI, the first test of a run failed with `xcrun did not finish within 30s`)
 - `gekko run` starts the XCUITest system runner of an iPhone simulator when the run begins, so the tests no longer wait half a minute for it when they first need it; on an Apple TV it still starts when a test needs it. The run log says how long the setup took (`(setup 8123ms: device 310, project 20, install 41000, tests 33, system runner 167)`) and `gekko install` how long the install took

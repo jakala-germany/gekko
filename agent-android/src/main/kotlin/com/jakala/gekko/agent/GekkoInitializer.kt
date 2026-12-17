@@ -24,7 +24,8 @@ class GekkoInitializer : Initializer<Unit> {
         application.registerActivityLifecycleCallbacks(tracker)
         val executor = CommandExecutor(application, tracker)
         val socketName = socketName(context.packageName)
-        // The CLI writes the key with `run-as` (a debuggable build only), so it can arrive after the app has started
+        // The CLI writes the key with `run-as` or through GekkoShellProvider, so it can arrive after the app has
+        // started
         val keyFile = File(context.applicationInfo.dataDir, Protocol.AGENT_KEY_FILE)
         val auth = ServerAuth(socketName) { readKey(keyFile) }
         // A test agent must never take the app down, e.g. when the socket name is already taken.
