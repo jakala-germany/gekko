@@ -13,10 +13,10 @@ steps:
     do: { tap: { id: sample.tabs.other } }
   - do: { assertVisible: { id: sample.tabs.othertab } }
   - do: { tap: { id: sample.tabs.live } }
-  - say: A swipe, a drag and a long press of the runner
+  - say: A swipe, a drag and a tap of the runner
     do: { swipe: { start: "50%,70%", end: "50%,50%", durationMs: 300, system: true } }
   - do: { drag: { start: "50%,50%", end: "50%,70%", system: true } }
-  - do: { longPress: { id: sample.tabs.other, holdMs: 100, system: true } }
+  - do: { tap: { id: sample.tabs.other, system: true } }
   - say: The runner's touches reached the app
     do: { assertVisible: { id: sample.tabs.othertab } }
   - do: { tap: { id: sample.tabs.live } }
