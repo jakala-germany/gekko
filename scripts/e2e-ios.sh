@@ -20,8 +20,12 @@ xcrun simctl bootstatus "$UDID" -b
 
 "$GEKKO" --version
 "$GEKKO" install sample-ios/build/Sample.app --project examples/sample-tests --platform ios -s "$UDID"
+status=0
 "$GEKKO" run --project examples/sample-tests --platform ios -s "$UDID" --exclude-tags broken,android-only,web-only,location,tv \
-  --junit "$OUT/junit.xml" --output "$OUT/results" 2>&1 | tee "$OUT/run.log"
+  --junit "$OUT/junit.xml" --output "$OUT/results" 2>&1 | tee "$OUT/run.log" || status=$?
+# What XCUITest did for every touch of the system runner, kept with the results also when a test failed
+cp "/tmp/gekko-ios-runner-$UDID.log" "$OUT/runner.log" 2>/dev/null || true
+[ "$status" -eq 0 ] || exit "$status"
 
 # XCUITest waits after a touch until the app reports that it handled it; the runner cuts that wait to half a second
 xcrun simctl spawn "$UDID" log show --last 30m --style compact --predicate 'process == "testmanagerd"' \
@@ -33,7 +37,6 @@ fi
 
 # XCUITest waits before and after a touch until the app is idle, which an app that animates without end never is: the
 # runner skips those waits, so none of its touches in the run (one test touches a screen that pulses forever) waited
-cp "/tmp/gekko-ios-runner-$UDID.log" "$OUT/runner.log"
 python3 -I scripts/check-runner-waits.py "$OUT/runner.log"
 
 # A drag moves the list exactly as far as the finger, a fast swipe flings it, a slow one does not

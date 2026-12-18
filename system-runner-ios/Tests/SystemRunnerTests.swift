@@ -95,26 +95,38 @@ final class SystemRunnerTests: XCTestCase {
     /// An app does not get there while it runs a UIView animation that repeats without end and that it started after the
     /// runner's first touch, a pulsing "live" dot for example: with Xcode 27.2 every touch of the runner then took 61 s
     /// (#75). The in-app agent reads the screen itself, so the waits only delay. The runner skips both through XCUITest's
-    /// own interaction options, on the application the touch goes to and on those it may wait for as well; where the
-    /// options are missing, the waits are cut to two seconds while the touch is made.
+    /// own interaction options, on the application the touch goes to and on those it may wait for as well, for this touch
+    /// only: a press of the home button or typing still waits, so that the screen has settled when the next step reads
+    /// it. Where the options are missing, the waits are cut to two seconds while the touch is made.
     private func withoutIdleWait<T>(_ app: XCUIApplication, _ event: () -> T) -> T {
         let apps = [app, springboard] + (target.map { [$0] } ?? [])
-        let skipped = apps.map { Self.skipIdleWaits(of: $0) }
-        guard skipped.contains(false), let timeout = Self.applicationStateTimeout else { return event() }
-        let previous = timeout.get()
+        let previous = apps.compactMap { Self.interactionOptions(of: $0) }
+        if previous.count == apps.count {
+            // Set on the process each application runs in now: a relaunched app is another process
+            for (app, options) in zip(apps, previous) { Self.setInteractionOptions(of: app, options | Self.skipIdleWaitOptions) }
+            defer { for (app, options) in zip(apps, previous).reversed() { Self.setInteractionOptions(of: app, options) } }
+            return event()
+        }
+        guard let timeout = Self.applicationStateTimeout else { return event() }
+        let previousTimeout = timeout.get()
         timeout.set(Self.idleWaitFallbackSeconds)
-        defer { timeout.set(previous) }
+        defer { timeout.set(previousTimeout) }
         return event()
     }
 
-    /// Sets XCUIApplicationInteractionOptionSkipPreEventQuiescence and SkipPostEventQuiescence on the process the
-    /// application runs in now (it is set again before every touch: a relaunched app is another process).
-    private static func skipIdleWaits(of app: XCUIApplication) -> Bool {
-        let setter = NSSelectorFromString("setCurrentInteractionOptions:")
-        guard app.responds(to: setter) else { return false }
+    private static let interactionOptionsGetter = NSSelectorFromString("currentInteractionOptions")
+    private static let interactionOptionsSetter = NSSelectorFromString("setCurrentInteractionOptions:")
+
+    /// The XCUIApplicationInteractionOptions of the application; nil where XCUITest does not have them.
+    private static func interactionOptions(of app: XCUIApplication) -> UInt32? {
+        guard app.responds(to: interactionOptionsGetter), app.responds(to: interactionOptionsSetter) else { return nil }
+        typealias GetOptions = @convention(c) (AnyObject, Selector) -> UInt32
+        return unsafeBitCast(app.method(for: interactionOptionsGetter), to: GetOptions.self)(app, interactionOptionsGetter)
+    }
+
+    private static func setInteractionOptions(of app: XCUIApplication, _ options: UInt32) {
         typealias SetOptions = @convention(c) (AnyObject, Selector, UInt32) -> Void
-        unsafeBitCast(app.method(for: setter), to: SetOptions.self)(app, setter, skipIdleWaitOptions)
-        return true
+        unsafeBitCast(app.method(for: interactionOptionsSetter), to: SetOptions.self)(app, interactionOptionsSetter, options)
     }
 
     /// How long XCUITest waits for an application to reach a state, idle among them (a minute by default).
@@ -125,6 +137,7 @@ final class SystemRunnerTests: XCTestCase {
         return (unsafeBitCast(get, to: (@convention(c) () -> Double).self), unsafeBitCast(set, to: (@convention(c) (Double) -> Void).self))
     }()
 
+    /// XCUIApplicationInteractionOptionSkipPreEventQuiescence | XCUIApplicationInteractionOptionSkipPostEventQuiescence
     private static let skipIdleWaitOptions: UInt32 = 0b11
     private static let idleWaitFallbackSeconds = 2.0
     #endif
