@@ -2,11 +2,19 @@
 
 ## [Snapshot]
 
-[Snapshot]: https://github.com/jakala-germany/gekko/compare/1.9.0...HEAD
+[Snapshot]: https://github.com/jakala-germany/gekko/compare/1.10.0...HEAD
 
 **New**
 
 - Upcoming additions go here
+
+**Changed**
+
+- Upcoming changes go here
+
+## [1.10.0]
+
+[1.10.0]: https://github.com/jakala-germany/gekko/compare/1.9.0...1.10.0
 
 **Changed**
 
