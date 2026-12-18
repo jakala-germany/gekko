@@ -16,8 +16,7 @@ steps:
   - say: A swipe, a drag and a tap of the runner
     do: { swipe: { start: "50%,70%", end: "50%,50%", durationMs: 300, system: true } }
   - do: { drag: { start: "50%,50%", end: "50%,70%", system: true } }
-  - do: { tap: { id: sample.tabs.other, system: true } }
-  - say: The runner's touches reached the app
-    do: { assertVisible: { id: sample.tabs.othertab } }
-  - do: { tap: { id: sample.tabs.live } }
-  - do: { tap: { id: sample.tabs.close } }
+  # Not a tab: on iOS 18.5 (CI) a runner tap on a tab bar button landed on the list row just above the bar
+  - do: { tap: { id: sample.tabs.close, system: true } }
+  - say: The runner's touches reached the app, which closed the tab bar
+    do: { assertVisible: { id: sample.tabs } }
