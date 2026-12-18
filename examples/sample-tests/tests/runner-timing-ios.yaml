@@ -1,0 +1,23 @@
+name: The system runner does not wait for an endless animation
+tags: [ios-only, runner-timing]
+# XCUITest waits before and after every touch until the app is idle, and a UIView animation that repeats without end and
+# started after the runner's first touch kept it from being idle: with Xcode 27.2 every later touch of the runner took a
+# minute (#75). scripts/e2e-ios.sh fails when the runner log shows that a touch waited (scripts/check-runner-waits.py).
+steps:
+  - say: Open the tab bar, whose Live tab pulses without end
+    do: { tap: { id: sample.tabs } }
+  - do: { assertVisible: { id: sample.tabs.livenow } }
+  - say: The first touch of the runner
+    do: { swipe: { start: "50%,70%", end: "50%,50%", durationMs: 300, system: true } }
+  - say: Switch to the other tab and back, which starts the pulse again
+    do: { tap: { id: sample.tabs.other } }
+  - do: { assertVisible: { id: sample.tabs.othertab } }
+  - do: { tap: { id: sample.tabs.live } }
+  - say: A swipe, a drag and a long press of the runner
+    do: { swipe: { start: "50%,70%", end: "50%,50%", durationMs: 300, system: true } }
+  - do: { drag: { start: "50%,50%", end: "50%,70%", system: true } }
+  - do: { longPress: { id: sample.tabs.other, holdMs: 100, system: true } }
+  - say: The runner's touches reached the app
+    do: { assertVisible: { id: sample.tabs.othertab } }
+  - do: { tap: { id: sample.tabs.live } }
+  - do: { tap: { id: sample.tabs.close } }

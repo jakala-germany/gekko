@@ -457,6 +457,117 @@ final class UIKitViewController: UIViewController, UITableViewDataSource, UITabl
     }
 }
 
+/// A tab bar with a list whose header pulses without end, as a "live" dot of an app does. The dot is a UIView animation
+/// that repeats, started whenever the dot comes on screen: after a tab switch it runs again, and XCUITest waited for it
+/// to end before every touch of the system runner, a minute each (#75).
+struct TabsScreen: UIViewControllerRepresentable {
+    let close: () -> Void
+
+    func makeUIViewController(context: Context) -> UITabBarController {
+        let tabs = UITabBarController()
+        let live = UINavigationController(rootViewController: LiveViewController(close: close))
+        live.tabBarItem = UITabBarItem(title: "Live", image: UIImage(systemName: "dot.radiowaves.left.and.right"), tag: 0)
+        live.tabBarItem.accessibilityIdentifier = "sample.tabs.live"
+        let other = UINavigationController(rootViewController: OtherViewController(close: close))
+        other.tabBarItem = UITabBarItem(title: "Other", image: UIImage(systemName: "square.grid.2x2"), tag: 1)
+        other.tabBarItem.accessibilityIdentifier = "sample.tabs.other"
+        tabs.viewControllers = [live, other]
+        return tabs
+    }
+
+    func updateUIViewController(_ controller: UITabBarController, context: Context) {}
+}
+
+/// Pulses without end from the moment it is in a window, with UIView.animate as apps do.
+final class PulsingDot: UIView {
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil else { return }
+        layer.removeAllAnimations()
+        transform = CGAffineTransform(scaleX: 0.45, y: 0.45)
+        UIView.animate(withDuration: 0.8, delay: 0, options: [.repeat, .autoreverse, .curveEaseInOut]) {
+            self.transform = .identity
+        }
+    }
+}
+
+final class LiveViewController: UITableViewController {
+    private let close: () -> Void
+
+    init(close: @escaping () -> Void) {
+        self.close = close
+        super.init(style: .plain)
+    }
+
+    required init?(coder: NSCoder) {
+        return nil
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "Live"
+        let done = UIBarButtonItem(title: "Close", style: .done, target: self, action: #selector(closeScreen))
+        done.accessibilityIdentifier = "sample.tabs.close"
+        navigationItem.leftBarButtonItem = done
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "row")
+        tableView.accessibilityIdentifier = "sample.tabs.list"
+        let header = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
+        let dot = PulsingDot(frame: CGRect(x: 16, y: 14, width: 16, height: 16))
+        dot.backgroundColor = .systemRed
+        dot.layer.cornerRadius = 8
+        let label = UILabel(frame: CGRect(x: 44, y: 0, width: 260, height: 44))
+        label.text = "Live now"
+        label.accessibilityIdentifier = "sample.tabs.livenow"
+        header.addSubview(dot)
+        header.addSubview(label)
+        tableView.tableHeaderView = header
+    }
+
+    @objc private func closeScreen() {
+        close()
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        return 60
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath)
+        var content = cell.defaultContentConfiguration()
+        content.text = "Live row \(indexPath.row + 1)"
+        cell.contentConfiguration = content
+        return cell
+    }
+}
+
+final class OtherViewController: UIViewController {
+    private let close: () -> Void
+
+    init(close: @escaping () -> Void) {
+        self.close = close
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        return nil
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        title = "Other"
+        let shown = UILabel()
+        shown.text = "Other tab"
+        shown.accessibilityIdentifier = "sample.tabs.othertab"
+        shown.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(shown)
+        NSLayoutConstraint.activate([
+            shown.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            shown.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+        ])
+    }
+}
+
 struct ContentView: View {
     @StateObject private var location = LocationAsker()
     @State private var name = ""
@@ -470,6 +581,7 @@ struct ContentView: View {
     @State private var scrolled = 0
     @State private var controlsShown = false
     @State private var uikitShown = false
+    @State private var tabsShown = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -490,6 +602,9 @@ struct ContentView: View {
                 // The controls of the role check: it compares what the agent and the system runner call them
                 Button("Controls") { controlsShown = true }
                     .accessibilityIdentifier("sample.controls")
+                // A tab bar over a list that pulses without end
+                Button("Tabs") { tabsShown = true }
+                    .accessibilityIdentifier("sample.tabs")
                 // A password is never readable in the tree: the app tells how long it is, which a test can check
                 Text("Password: \(password.count)")
                     .accessibilityIdentifier("sample.password.length")
@@ -556,6 +671,7 @@ struct ContentView: View {
         .padding()
         .sheet(isPresented: $controlsShown) { ControlsView() }
         .sheet(isPresented: $uikitShown) { UIKitScreen { uikitShown = false } }
+        .fullScreenCover(isPresented: $tabsShown) { TabsScreen { tabsShown = false }.ignoresSafeArea() }
         // The first request is made while the app starts, so the tests can mock what an app asks for at startup
         .task { startup = await load("startup") }
     }
