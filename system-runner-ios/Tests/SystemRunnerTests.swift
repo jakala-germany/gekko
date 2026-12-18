@@ -90,6 +90,43 @@ final class SystemRunnerTests: XCTestCase {
     }
 
     private static let touchConfirmationSeconds = 0.5
+
+    /// XCUITest waits before and after every touch until the app is idle, its animations included, for up to a minute.
+    /// An app does not get there while it runs a UIView animation that repeats without end and that it started after the
+    /// runner's first touch, a pulsing "live" dot for example: with Xcode 27.2 every touch of the runner then took 61 s
+    /// (#75). The in-app agent reads the screen itself, so the waits only delay. The runner skips both through XCUITest's
+    /// own interaction options, on the application the touch goes to and on those it may wait for as well; where the
+    /// options are missing, the waits are cut to two seconds while the touch is made.
+    private func withoutIdleWait<T>(_ app: XCUIApplication, _ event: () -> T) -> T {
+        let apps = [app, springboard] + (target.map { [$0] } ?? [])
+        let skipped = apps.map { Self.skipIdleWaits(of: $0) }
+        guard skipped.contains(false), let timeout = Self.applicationStateTimeout else { return event() }
+        let previous = timeout.get()
+        timeout.set(Self.idleWaitFallbackSeconds)
+        defer { timeout.set(previous) }
+        return event()
+    }
+
+    /// Sets XCUIApplicationInteractionOptionSkipPreEventQuiescence and SkipPostEventQuiescence on the process the
+    /// application runs in now (it is set again before every touch: a relaunched app is another process).
+    private static func skipIdleWaits(of app: XCUIApplication) -> Bool {
+        let setter = NSSelectorFromString("setCurrentInteractionOptions:")
+        guard app.responds(to: setter) else { return false }
+        typealias SetOptions = @convention(c) (AnyObject, Selector, UInt32) -> Void
+        unsafeBitCast(app.method(for: setter), to: SetOptions.self)(app, setter, skipIdleWaitOptions)
+        return true
+    }
+
+    /// How long XCUITest waits for an application to reach a state, idle among them (a minute by default).
+    private static let applicationStateTimeout: (get: @convention(c) () -> Double, set: @convention(c) (Double) -> Void)? = {
+        let everywhere = UnsafeMutableRawPointer(bitPattern: -2) // RTLD_DEFAULT
+        guard let get = dlsym(everywhere, "_XCTApplicationStateTimeout"),
+              let set = dlsym(everywhere, "_XCTSetApplicationStateTimeout") else { return nil }
+        return (unsafeBitCast(get, to: (@convention(c) () -> Double).self), unsafeBitCast(set, to: (@convention(c) (Double) -> Void).self))
+    }()
+
+    private static let skipIdleWaitOptions: UInt32 = 0b11
+    private static let idleWaitFallbackSeconds = 2.0
     #endif
 
     private func execute(_ command: [String: Any]) -> [String: Any] {
@@ -224,9 +261,9 @@ final class SystemRunnerTests: XCTestCase {
     /// of its frame instead.
     private func touch(_ match: Match, _ onElement: (XCUIElement) -> Void, _ onPoint: (XCUICoordinate) -> Void) {
         if let element = resolve(match), element.isHittable {
-            onElement(element)
+            withoutIdleWait(match.scope.app) { onElement(element) }
         } else {
-            onPoint(match.coordinate())
+            withoutIdleWait(match.scope.app) { onPoint(match.coordinate()) }
         }
     }
 
@@ -317,8 +354,9 @@ final class SystemRunnerTests: XCTestCase {
         guard let x = finite(command["x"]), let y = finite(command["y"]), x >= 0, y >= 0 else {
             return error("tapAt needs non-negative numeric x and y", ErrorKind.unsupported)
         }
-        let origin = foremost().app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
-        origin.withOffset(CGVector(dx: x, dy: y)).tap()
+        let app = foremost().app
+        let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+        withoutIdleWait(app) { origin.withOffset(CGVector(dx: x, dy: y)).tap() }
         return ok()
     }
     #endif
@@ -432,8 +470,10 @@ final class SystemRunnerTests: XCTestCase {
         guard let x = finite(command["x"]), let y = finite(command["y"]), x >= 0, y >= 0 else {
             return error("longPressAt needs non-negative numeric x and y", ErrorKind.unsupported)
         }
-        let origin = foremost().app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
-        origin.withOffset(CGVector(dx: x, dy: y)).press(forDuration: seconds(command["holdMs"], fallback: 700))
+        let app = foremost().app
+        let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+        let hold = seconds(command["holdMs"], fallback: 700)
+        withoutIdleWait(app) { origin.withOffset(CGVector(dx: x, dy: y)).press(forDuration: hold) }
         return ok()
     }
 
@@ -472,7 +512,7 @@ final class SystemRunnerTests: XCTestCase {
             let center = CGPoint(x: area.midX, y: area.midY)
             let from = CGPoint(x: center.x - dx * length / 2, y: center.y - dy * length / 2)
             let to = CGPoint(x: center.x + dx * length / 2, y: center.y + dy * length / 2)
-            self.drag(from: from, to: to) { match.point($0) }
+            self.drag(match.scope.app, from: from, to: to) { match.point($0) }
             return self.ok()
         }
     }
@@ -481,12 +521,15 @@ final class SystemRunnerTests: XCTestCase {
         guard let from = points(command, "fromX", "fromY"), let to = points(command, "toX", "toY") else {
             return error("swipe needs numeric fromX, fromY, toX and toY", ErrorKind.unsupported)
         }
-        let root = foremost().root
+        let scope = foremost()
+        let root = scope.root
         guard root.frame.width > 0, root.frame.height > 0 else { return error("No window", ErrorKind.rejected) }
         // The finger takes durationMs from start to end: a short swipe flings the content on, a long one barely does
         let duration = max(seconds(command["durationMs"], fallback: 200), Self.minSwipeSeconds)
         let velocity = XCUIGestureVelocity(rawValue: hypot(to.x - from.x, to.y - from.y) / CGFloat(duration))
-        screenPoint(root, from).press(forDuration: 0.05, thenDragTo: screenPoint(root, to), withVelocity: velocity, thenHoldForDuration: 0)
+        withoutIdleWait(scope.app) {
+            screenPoint(root, from).press(forDuration: 0.05, thenDragTo: screenPoint(root, to), withVelocity: velocity, thenHoldForDuration: 0)
+        }
         return ok()
     }
 
@@ -495,9 +538,10 @@ final class SystemRunnerTests: XCTestCase {
         guard let from = points(command, "fromX", "fromY"), let to = points(command, "toX", "toY") else {
             return error("drag needs numeric fromX, fromY, toX and toY", ErrorKind.unsupported)
         }
-        let root = foremost().root
+        let scope = foremost()
+        let root = scope.root
         guard root.frame.width > 0, root.frame.height > 0 else { return error("No window", ErrorKind.rejected) }
-        drag(from: from, to: to) { self.screenPoint(root, $0) }
+        drag(scope.app, from: from, to: to) { self.screenPoint(root, $0) }
         return ok()
     }
 
@@ -506,13 +550,15 @@ final class SystemRunnerTests: XCTestCase {
     /// content ends at the end to the point for 175, 350 and 525 points, while a drag at any other speed that was tried
     /// (a fixed time of 0.3 s, 100, 300 and 623 points per second) flung it on by up to 490 points for a distance over
     /// 100 points, whatever the rest before it lifted.
-    private func drag(from: CGPoint, to: CGPoint, coordinate: (CGPoint) -> XCUICoordinate) {
+    private func drag(_ app: XCUIApplication, from: CGPoint, to: CGPoint, coordinate: (CGPoint) -> XCUICoordinate) {
         let dx = to.x - from.x
         let dy = to.y - from.y
         let length = hypot(dx, dy)
         let beyond = length == 0 ? CGPoint.zero : CGPoint(x: dx / length * Self.dragSlop, y: dy / length * Self.dragSlop)
         let end = CGPoint(x: to.x + beyond.x, y: to.y + beyond.y)
-        coordinate(from).press(forDuration: 0.05, thenDragTo: coordinate(end), withVelocity: .slow, thenHoldForDuration: Self.dragRestSeconds)
+        withoutIdleWait(app) {
+            coordinate(from).press(forDuration: 0.05, thenDragTo: coordinate(end), withVelocity: .slow, thenHoldForDuration: Self.dragRestSeconds)
+        }
     }
 
     /// Screen points, counted from the origin of the element that owns the screen.

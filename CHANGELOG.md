@@ -10,7 +10,7 @@
 
 **Changed**
 
-- Upcoming changes go here
+- iOS system runner: a touch no longer waits for the app to be idle ([#75](https://github.com/jakala-germany/gekko/issues/75)). XCUITest waits before and after every touch until the app is idle, its animations included, for up to a minute; once an app started a UIView animation that repeats without end (a pulsing "live" dot) after the runner's first touch, every later touch of the runner took 61 s with Xcode 27.2. The runner skips both waits with XCUITest's own interaction options, which also makes a swipe about 2 s faster (the wait after it lasted until the list stopped moving); where those options are missing, the waits are cut to 2 s while the touch is made. Typing and keys wait as before
 
 ## [1.9.0]
 

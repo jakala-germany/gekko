@@ -31,6 +31,11 @@ if ! grep -q "implicit confirmation interval 0.5" "$OUT/testmanagerd.log"; then
   exit 1
 fi
 
+# XCUITest waits before and after a touch until the app is idle, which an app that animates without end never is: the
+# runner skips those waits, so none of its touches in the run (one test touches a screen that pulses forever) waited
+cp "/tmp/gekko-ios-runner-$UDID.log" "$OUT/runner.log"
+python3 -I scripts/check-runner-waits.py "$OUT/runner.log"
+
 # A drag moves the list exactly as far as the finger, a fast swipe flings it, a slow one does not
 ./scripts/check-touches.sh "$OUT/run.log"
 
