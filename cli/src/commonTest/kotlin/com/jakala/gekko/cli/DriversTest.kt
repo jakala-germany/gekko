@@ -236,7 +236,7 @@ class DriversTest {
     @Test
     fun androidAsksTheSystemRunnerWhenTheAgentSaysTheAppIsNotInFront() {
         runTest {
-            val agent = FakeClient { Response.NotForeground }
+            val agent = FakeClient { Response.NotForeground() }
             val system = FakeClient { Response.Ok }
 
             val response = drivers(FakeDevice(supportsWaitFor = true), agent, system).send(tap)
@@ -250,7 +250,7 @@ class DriversTest {
     fun androidGivesTheAppAMomentToComeBackBeforeStartingTheSystemRunner() {
         runTest {
             var answers = 0
-            val agent = FakeClient { if (++answers <= 2) Response.NotForeground else Response.Ok }
+            val agent = FakeClient { if (++answers <= 2) Response.NotForeground() else Response.Ok }
             val system = FakeClient { Response.Ok }
 
             val response = drivers(FakeDevice(supportsWaitFor = true), agent, system).send(tap)
@@ -258,6 +258,20 @@ class DriversTest {
             assertEquals(Response.Ok, response)
             assertEquals(3, agent.received.size)
             assertTrue(system.received.isEmpty())
+        }
+    }
+
+    @Test
+    fun androidAsksTheSystemRunnerAtOnceWhenTheAppWasLeft() {
+        runTest {
+            val agent = FakeClient { Response.NotForeground(inBackground = true) }
+            val system = FakeClient { Response.Ok }
+
+            val response = drivers(FakeDevice(supportsWaitFor = true), agent, system).send(tap)
+
+            assertEquals(Response.Ok, response)
+            assertEquals(listOf<Command>(tap), agent.received)
+            assertEquals(listOf<Command>(tap), system.received)
         }
     }
 

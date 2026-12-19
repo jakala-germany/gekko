@@ -8,8 +8,15 @@ import java.lang.ref.WeakReference
 internal class ActivityTracker : Application.ActivityLifecycleCallbacks {
     @Volatile private var resumed: WeakReference<Activity>? = null
 
+    /** Read and written on the main thread only. */
+    private val presence = AppPresence()
+
     val resumedActivity: Activity?
         get() = resumed?.get()
+
+    /** See [AppPresence.inBackground]; read it on the main thread. */
+    val inBackground: Boolean
+        get() = presence.inBackground
 
     override fun onActivityResumed(activity: Activity) {
         resumed = WeakReference(activity)
@@ -23,9 +30,13 @@ internal class ActivityTracker : Application.ActivityLifecycleCallbacks {
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
 
-    override fun onActivityStarted(activity: Activity) {}
+    override fun onActivityStarted(activity: Activity) {
+        presence.started(activity)
+    }
 
-    override fun onActivityStopped(activity: Activity) {}
+    override fun onActivityStopped(activity: Activity) {
+        presence.stopped(activity)
+    }
 
     override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
 

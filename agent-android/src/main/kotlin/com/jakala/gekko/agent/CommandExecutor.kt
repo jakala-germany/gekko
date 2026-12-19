@@ -27,8 +27,10 @@ internal class CommandExecutor(private val application: Application, private val
 
     fun execute(command: Command): Response {
         // The app is not in front (permission dialog, browser): the CLI asks the system runner instead
-        if (!command.isServedInBackground() && !isForeground()) {
-            return Response.NotForeground
+        if (!command.isServedInBackground()) {
+            notForeground()?.let {
+                return it
+            }
         }
         return when (command) {
             Command.Hello -> hello()
@@ -125,10 +127,19 @@ internal class CommandExecutor(private val application: Application, private val
     }
 
     private fun isForeground(): Boolean {
-        // Dialogs and popups of the app are separate windows that take the focus from the activity.
+        return MainThread.run { isForegroundOnMain() }
+    }
+
+    /** Null while the app owns the focus; otherwise the answer that sends the CLI to the system runner. */
+    private fun notForeground(): Response.NotForeground? {
         return MainThread.run {
-            tracker.resumedActivity != null && WindowRoots.all().any { it.hasWindowFocus() && it.isAttachedToWindow }
+            if (isForegroundOnMain()) null else Response.NotForeground(inBackground = tracker.inBackground)
         }
+    }
+
+    private fun isForegroundOnMain(): Boolean {
+        // Dialogs and popups of the app are separate windows that take the focus from the activity.
+        return tracker.resumedActivity != null && WindowRoots.all().any { it.hasWindowFocus() && it.isAttachedToWindow }
     }
 
     private fun tap(command: Command.Tap): Response {

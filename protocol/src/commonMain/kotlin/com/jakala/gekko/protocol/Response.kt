@@ -46,8 +46,13 @@ sealed interface Response {
     /** The requests the network mocks answered since the last [Command.MockHits], oldest first. */
     @Serializable @SerialName("mockHits") data class MockHitsResult(val hits: List<MockHit>) : Response
 
-    /** The in-app agent only serves commands while the app owns the focus; the CLI then asks the system runner. */
-    @Serializable @SerialName("notForeground") data object NotForeground : Response
+    /**
+     * The in-app agent only serves commands while the app owns the focus; the CLI then asks the system runner.
+     * [inBackground] is true when the app was left (home, back, another app in front): none of its activities is
+     * started any more, so it does not come back by itself and the CLI does not wait for it. False while the app is
+     * only covered (a dialog or sheet of its own takes the focus for a moment), and always from older agents.
+     */
+    @Serializable @SerialName("notForeground") data class NotForeground(val inBackground: Boolean = false) : Response
 
     /**
      * [kind] is one of [ErrorKind] when the server knows what went wrong; [settled] tells whether the screen was done

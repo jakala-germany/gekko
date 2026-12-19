@@ -142,12 +142,30 @@ class ProtocolTest {
     @Test
     fun waitForAndNotForegroundRoundTripWithTheirWireNames() {
         val wait: Command = Command.WaitFor(Selector(id = "a"), visible = false, timeoutMs = 3_000, settleMs = 500)
-        val response: Response = Response.NotForeground
+        val response: Response = Response.NotForeground(inBackground = true)
 
         assertEquals(wait, json.decodeFromString<Command>(json.encodeToString(wait)))
         assertEquals(response, json.decodeFromString<Response>(json.encodeToString(response)))
         assertEquals(true, json.encodeToString(wait).contains("\"type\":\"waitFor\""))
         assertEquals(true, json.encodeToString(response).contains("\"type\":\"notForeground\""))
+    }
+
+    @Test
+    fun notForegroundOfAnOlderAgentIsNotInTheBackground() {
+        val response = json.decodeFromString<Response>("""{"type":"notForeground"}""")
+
+        assertEquals(Response.NotForeground(inBackground = false), response)
+    }
+
+    @Test
+    fun aClientThatIgnoresUnknownKeysReadsAnAnswerWithAFieldItDoesNotKnow() {
+        // An older CLI knows notForeground as an object without fields; it reads answers like this one
+        val older = Json {
+            classDiscriminator = "type"
+            ignoreUnknownKeys = true
+        }
+
+        assertEquals(Response.Ok, older.decodeFromString<Response>("""{"type":"ok","inBackground":true}"""))
     }
 
     @Test
