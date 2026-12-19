@@ -1018,8 +1018,9 @@ class Drivers(
         var response = askAgent(command)
         // A dialog or sheet opening takes the focus from the activity for a moment; starting the system runner for that
         // costs seconds, so the agent gets a short grace period. It did not run the command, so asking again is safe.
+        // An app that was left (home, back, another app) does not come back by itself: waiting would cost a second.
         var graceLeft = FOREGROUND_GRACE_ATTEMPTS
-        while (response is Response.NotForeground && graceLeft > 0) {
+        while (response is Response.NotForeground && !response.inBackground && graceLeft > 0) {
             graceLeft--
             delay(FOREGROUND_GRACE_POLL_MS)
             response = askAgent(command)
@@ -1113,13 +1114,14 @@ class Drivers(
         }
     }
 
+    /** Asked after every app start: each poll that comes too late adds to every test, so it polls often. */
     suspend fun waitForAgent(timeoutMs: Long): Boolean {
         val deadline = nowMillis() + timeoutMs
         while (nowMillis() < deadline) {
             if (agent.isReachable()) {
                 return true
             }
-            delay(POLL_MS)
+            delay(START_POLL_MS)
         }
         return false
     }
@@ -1132,7 +1134,7 @@ class Drivers(
             if (response is Response.ForegroundResult && response.appInForeground) {
                 return true
             }
-            delay(POLL_MS)
+            delay(START_POLL_MS)
         }
         return false
     }
@@ -1273,6 +1275,7 @@ class Drivers(
         const val RUNNER_PACKAGE = "com.jakala.gekko.runner"
         const val RUNNER_CLASS = "com.jakala.gekko.runner.SystemRunnerTest"
         private const val POLL_MS = 100L
+        private const val START_POLL_MS = 20L
         private const val FOREGROUND_TIMEOUT_MS = 3_000L
         private const val AGENT_ANSWER_MARGIN_MS = 10_000L
         private const val FOREGROUND_GRACE_ATTEMPTS = 10

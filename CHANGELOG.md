@@ -10,7 +10,9 @@
 
 **Changed**
 
-- Upcoming changes go here
+- A step while the app is in the background (after `home`, `back` from its last screen, another app in front) goes to the
+  system runner at once instead of after a second of waiting for the app to come back. Needs the agent of this release.
+- Every test starts about 0.1 s sooner: the CLI looks for the agent and the app in front every 20 ms after a start.
 
 ## [1.10.0]
 
