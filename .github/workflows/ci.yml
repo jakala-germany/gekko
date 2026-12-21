@@ -408,6 +408,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # A fresh simulator spends minutes on its data migration and its first app start; that now overlaps the build.
+      # The log goes outside the repository: xcodebuild watches the package root
+      - name: 'Warm the iPhone and Apple TV simulators in the background'
+        run: nohup ./scripts/warm-simulators.sh > "$RUNNER_TEMP/warm-simulators.log" 2>&1 < /dev/null &
+        shell: bash
+
       - name: 'Set up JDK'
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -438,6 +444,10 @@ jobs:
         run: |
           ./scripts/build-ios-runner.sh
           ./scripts/build-sample-ios.sh
+        shell: bash
+
+      - name: 'Show how far the simulator warm-up got'
+        run: cat "$RUNNER_TEMP/warm-simulators.log"
         shell: bash
 
       - name: 'Run the sample tests on a simulator'
